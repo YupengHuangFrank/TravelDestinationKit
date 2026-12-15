@@ -7,18 +7,33 @@
   --accent: #0a84ff;
   --danger: #ff3b30;
   --chip: #eef4ff;
+  --seg-on: #ffffff;
   color-scheme: light dark;
 }
+/* Dark mode follows the iPhone setting unless Settings › Appearance picks Light or Dark. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #000000;
     --card: #1c1c1e;
     --text: #f2f2f7;
     --muted: #98989f;
     --line: #2c2c2e;
     --chip: #0a2a4a;
+    --seg-on: #48484a;
+    color-scheme: dark;
   }
 }
+:root[data-theme="dark"] {
+  --bg: #000000;
+  --card: #1c1c1e;
+  --text: #f2f2f7;
+  --muted: #98989f;
+  --line: #2c2c2e;
+  --chip: #0a2a4a;
+  --seg-on: #48484a;
+  color-scheme: dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body {
@@ -121,7 +136,7 @@ label.field textarea { min-height: 120px; resize: vertical; font-family: inherit
 .seg label { flex: 1; text-align: center; }
 .seg input { display: none; }
 .seg span { display: block; padding: 8px 4px; border-radius: 8px; font-size: 14px; color: var(--text); cursor: pointer; }
-.seg input:checked + span { background: var(--card); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.seg input:checked + span { background: var(--seg-on); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .sheet-actions { display: flex; gap: 8px; margin-top: 16px; }
 .sheet-actions button { flex: 1; margin: 0; }
 .danger { color: var(--danger) !important; }
