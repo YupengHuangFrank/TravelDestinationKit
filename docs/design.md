@@ -163,6 +163,16 @@ The phone is an iPhone 17, which can run Apple Intelligence. But where the phone
 - Back Tap is occasionally triggered by accident; the notification makes a stray save obvious.
 - Route order is a heuristic. Opening hours are not checked in v1.
 
+## Changes made while building (v1)
+
+The first version is built by hand in the Shortcuts app ([build guide](../shortcuts/README.md)), so it trades a few features for fewer actions:
+
+- **Gemini is the default AI**, through one helper shortcut ("Ask AI"). Apple Intelligence and GLM Flash are swaps inside that one shortcut.
+- **No Apple Maps lookup when saving.** The AI writes a "maps query" (name + district + city in the local language) and an approximate coordinate for each place. The coordinate is only used to group places into days; route links use the maps query, so the map app finds the real place. This cut about ten actions and works the same for Apple, Google and Baidu.
+- **City files are plain text** (`TravelPlaces/<City>.txt`, one `name | maps query | type | note | lat,lng | source` line per place) instead of JSON Lines. Easy to read and edit in the Files app, and the planning AI reads it as-is.
+- **Back Tap only.** The share-a-screenshot path can be added later.
+- **Baidu links are one per leg** (place to place), because Baidu's web link has no stops in between.
+
 ## Build order
 
 1. Shared "Ask LLM" step with the provider switch (Apple Intelligence, Gemini, GLM Flash).
