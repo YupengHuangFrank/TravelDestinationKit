@@ -50,7 +50,7 @@ If the AI is busy (free-tier limit), the notification says "Saved for later". Th
 ## Using the app
 
 - **Countries › cities › places.** Each place has its note, where it came from, and a button to open it in your map app.
-- **When to go** at the top of each city: the best months, when to avoid it (weather, crowds, holidays), dated holidays and events for the next year, and timing tips. Gemini writes it once when the city first appears; tap **Refresh** to rewrite it, for example next year. Tap the heading to fold it away.
+- **城市指南 (city guide)** at the top of each city, in Chinese: background on the city, places worth going to, the best months, when to avoid it (weather, crowds, holidays), dated holidays and events for the next year, and timing tips. Gemini writes it once when the city first appears; tap **刷新** to rewrite it. Tap the heading to fold it away. Names are in Chinese characters for China, Japan, Korea, Thailand, Vietnam, Malaysia and Singapore, and in the Latin alphabet elsewhere.
 - **Plan route** on a city, or **Plan route for all of …** on a country. Choose the days, an optional hotel, how you'll get around, and Apple, Google or Baidu Maps. You get a day-by-day plan with route buttons that open the map app with the stops filled in.
   - Apple Maps: one route per day.
   - Google Maps: one route per day, split in two when a day has more than 9 stops in between.

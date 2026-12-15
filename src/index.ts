@@ -1,5 +1,5 @@
 import { AiError, askGemini, extractPrompt, planPrompt, type AiEnv } from "./ai.ts";
-import { guidePrompt, normalizeGuide } from "./guide.ts";
+import { GUIDE_VERSION, guidePrompt, normalizeGuide } from "./guide.ts";
 import { dayLinks, placeLink, type MapApp, type Stop, type TravelMode } from "./links.ts";
 
 interface Env extends AiEnv {
@@ -382,6 +382,7 @@ async function generateGuide(env: Env, country: string, city: string, force: boo
       `INSERT INTO city_guides (country, city, status) VALUES (?, ?, 'pending')
        ON CONFLICT (country, city) DO UPDATE SET status = 'pending', error = NULL, updated_at = datetime('now')
        WHERE ? = 1 OR city_guides.status = 'failed'
+          OR (city_guides.status = 'ready' AND IFNULL(json_extract(city_guides.body, '$.v'), 1) < ${GUIDE_VERSION})
           OR (city_guides.status = 'pending' AND city_guides.updated_at < datetime('now', '-${STALE_PENDING_SECONDS} seconds'))`,
     )
     .bind(country, city, force ? 1 : 0)
@@ -437,6 +438,12 @@ async function getGuide(url: URL, env: Env, ctx: ExecutionContext): Promise<Resp
   const city = url.searchParams.get("city") ?? "";
   if (!country || !city || city === "Unsorted") return json(null);
   const current = await readGuide(env, country, city);
+  if (current?.guide && (current.guide.v ?? 1) < GUIDE_VERSION) {
+    // Written by an older version (for example in English): show it now and rewrite it in the background.
+    // generateGuide skips this if a rewrite is already running.
+    ctx.waitUntil(generateGuide(env, country, city, false));
+    return json({ ...current, status: "pending" });
+  }
   if (current?.guide || current?.status === "ready") return json(current);
   // No guide yet (a city made by editing a place, or the first try failed): start one; the app checks back.
   ctx.waitUntil(generateGuide(env, country, city, false));

@@ -168,10 +168,9 @@ async function city(countryName, cityName) {
   loadGuide(countryName, cityName);
 }
 
-// ---------- when to go ----------
+// ---------- city guide (written in Chinese) ----------
 
-const MONTHS = "JFMAMJJASOND";
-const RATING_TEXT = { great: "Great", good: "Good", ok: "OK", avoid: "Avoid" };
+const RATING_TEXT = { great: "最佳", good: "适宜", ok: "一般", avoid: "避开" };
 const guideOpen = () => localStorage.getItem("guideOpen") !== "0";
 
 async function loadGuide(countryName, cityName, tries = 0) {
@@ -185,31 +184,36 @@ async function loadGuide(countryName, cityName, tries = 0) {
   }
   const box = $("#guide");
   if (!box || location.hash !== here || !g) return;
-  if (g.status === "pending" && !g.guide) {
-    box.innerHTML = `<div class="guide"><div class="guide-head"><span>🗓️ When to go</span></div>
-      <p class="guide-note"><span class="spinner"></span> ${tries < 8 ? "Getting tips for this city…" : "Still working. Check back in a minute."}</p></div>`;
-    if (tries < 8) setTimeout(() => loadGuide(countryName, cityName, tries + 1), 4000);
+  const waiting = g.status === "pending";
+  if (waiting && tries < 10) setTimeout(() => loadGuide(countryName, cityName, tries + 1), 4000);
+  if (waiting && !g.guide) {
+    box.innerHTML = `<div class="guide"><div class="guide-head"><span>🏙️ 城市指南</span></div>
+      <p class="guide-note"><span class="spinner"></span> ${tries < 10 ? "正在生成这座城市的指南…" : "仍在生成，请稍后再来看看。"}</p></div>`;
     return;
   }
-  renderGuide(box, g, countryName, cityName);
+  renderGuide(box, g, countryName, cityName, waiting && tries < 10);
 }
 
-function renderGuide(box, g, countryName, cityName) {
+function renderGuide(box, g, countryName, cityName, updating = false) {
   const d = g.guide;
   const items = (list, key) => list.map((x) => `<li><b>${esc(x.when)}</b> ${esc(x[key])}</li>`).join("");
   box.innerHTML = `<details class="guide" ${guideOpen() ? "open" : ""}>
-    <summary class="guide-head"><span>🗓️ When to go</span><span class="chev">›</span></summary>
+    <summary class="guide-head"><span>🏙️ 城市指南</span><span class="chev">›</span></summary>
+    ${updating ? `<p class="guide-note"><span class="spinner"></span> 正在更新为中文版…</p>` : ""}
     ${d ? `
+      ${d.intro ? `<p class="guide-summary">${esc(d.intro)}</p>` : ""}
+      ${d.highlights?.length ? `<h4>📍 值得去的地方</h4><ul>${d.highlights.map((h) => `<li><b>${esc(h.name)}</b> ${esc(h.why)}</li>`).join("")}</ul>` : ""}
+      <h4>🗓️ 什么时候去</h4>
       <p class="guide-summary">${esc(d.summary)}</p>
-      <div class="months">${d.months.map((r, i) => `<span class="m ${r}" title="${RATING_TEXT[r]}">${MONTHS[i]}</span>`).join("")}</div>
-      <div class="legend"><span class="m great"></span>Great <span class="m good"></span>Good <span class="m ok"></span>OK <span class="m avoid"></span>Avoid</div>
-      ${d.best.length ? `<h4>👍 Best time</h4><ul>${items(d.best, "why")}</ul>` : ""}
-      ${d.avoid.length ? `<h4>⚠️ Avoid</h4><ul>${items(d.avoid, "why")}</ul>` : ""}
-      ${d.events.length ? `<h4>🎎 Holidays and events</h4><ul>${items(d.events, "what")}</ul>` : ""}
-      ${d.tips.length ? `<h4>💡 Tips</h4><ul>${d.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}` : ""}
-    ${g.error ? `<p class="guide-note danger">Couldn't ${d ? "refresh" : "get"} tips: ${esc(g.error)}</p>` : ""}
-    <div class="guide-foot"><span>${d ? `AI-written by Gemini, ${esc((g.updated_at || "").slice(0, 10))}. Check dates before booking.` : ""}</span>
-      <button class="chip" id="guide-refresh">${d ? "Refresh" : "Try again"}</button></div>
+      <div class="months">${d.months.map((r, i) => `<span class="m ${r}" title="${RATING_TEXT[r]}">${i + 1}</span>`).join("")}</div>
+      <div class="legend">${Object.entries(RATING_TEXT).map(([k, v]) => `<span class="m ${k}"></span>${v}`).join(" ")}<span class="unit">（月）</span></div>
+      ${d.best.length ? `<h4>👍 最佳时间</h4><ul>${items(d.best, "why")}</ul>` : ""}
+      ${d.avoid.length ? `<h4>⚠️ 尽量避开</h4><ul>${items(d.avoid, "why")}</ul>` : ""}
+      ${d.events.length ? `<h4>🎎 节假日与活动</h4><ul>${items(d.events, "what")}</ul>` : ""}
+      ${d.tips.length ? `<h4>💡 小贴士</h4><ul>${d.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}` : ""}
+    ${g.error ? `<p class="guide-note danger">${d ? "更新" : "生成"}失败：${esc(g.error)}</p>` : ""}
+    <div class="guide-foot"><span>${d ? `由 Gemini AI 生成于 ${esc((g.updated_at || "").slice(0, 10))}，出行前请核对日期。` : ""}</span>
+      <button class="chip" id="guide-refresh">${d ? "刷新" : "重试"}</button></div>
   </details>`;
   box.querySelector("details").ontoggle = (e) => localStorage.setItem("guideOpen", e.target.open ? "1" : "0");
   $("#guide-refresh").onclick = async (e) => {
@@ -219,11 +223,11 @@ function renderGuide(box, g, countryName, cityName) {
     try {
       const fresh = await api("/guide", { method: "POST", body: JSON.stringify({ country: countryName, city: cityName }) });
       if (fresh) renderGuide(box, fresh, countryName, cityName);
-      if (fresh?.error) toast("Couldn't refresh: the AI is busy. Try again later.");
+      if (fresh?.error) toast("刷新失败：AI 繁忙，请稍后再试。");
     } catch (err) {
       toast(err.message);
       b.disabled = false;
-      b.textContent = "Refresh";
+      b.textContent = "刷新";
     }
   };
 }
