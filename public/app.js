@@ -151,6 +151,7 @@ async function city(countryName, cityName) {
   view.innerHTML = `
     <div class="big">${esc(cityName)}</div>
     <p class="sub">${places[0].city_local ? esc(places[0].city_local) + " · " : ""}${places.length} places · ${esc(countryName)}</p>
+    <div id="guide"></div>
     <button class="primary" id="plan">🗺️ Plan route</button>
     <button class="secondary" id="last" hidden>Show last plan</button>
     ${groups.map(([t, list]) => `
@@ -164,6 +165,67 @@ async function city(countryName, cityName) {
     route();
   }));
   showLastPlanButton(countryName, cityName);
+  loadGuide(countryName, cityName);
+}
+
+// ---------- when to go ----------
+
+const MONTHS = "JFMAMJJASOND";
+const RATING_TEXT = { great: "Great", good: "Good", ok: "OK", avoid: "Avoid" };
+const guideOpen = () => localStorage.getItem("guideOpen") !== "0";
+
+async function loadGuide(countryName, cityName, tries = 0) {
+  if (cityName === "Unsorted") return;
+  const here = location.hash;
+  let g;
+  try {
+    g = await api(`/guide?country=${enc(countryName)}&city=${enc(cityName)}`);
+  } catch {
+    return;
+  }
+  const box = $("#guide");
+  if (!box || location.hash !== here || !g) return;
+  if (g.status === "pending" && !g.guide) {
+    box.innerHTML = `<div class="guide"><div class="guide-head"><span>🗓️ When to go</span></div>
+      <p class="guide-note"><span class="spinner"></span> ${tries < 8 ? "Getting tips for this city…" : "Still working. Check back in a minute."}</p></div>`;
+    if (tries < 8) setTimeout(() => loadGuide(countryName, cityName, tries + 1), 4000);
+    return;
+  }
+  renderGuide(box, g, countryName, cityName);
+}
+
+function renderGuide(box, g, countryName, cityName) {
+  const d = g.guide;
+  const items = (list, key) => list.map((x) => `<li><b>${esc(x.when)}</b> ${esc(x[key])}</li>`).join("");
+  box.innerHTML = `<details class="guide" ${guideOpen() ? "open" : ""}>
+    <summary class="guide-head"><span>🗓️ When to go</span><span class="chev">›</span></summary>
+    ${d ? `
+      <p class="guide-summary">${esc(d.summary)}</p>
+      <div class="months">${d.months.map((r, i) => `<span class="m ${r}" title="${RATING_TEXT[r]}">${MONTHS[i]}</span>`).join("")}</div>
+      <div class="legend"><span class="m great"></span>Great <span class="m good"></span>Good <span class="m ok"></span>OK <span class="m avoid"></span>Avoid</div>
+      ${d.best.length ? `<h4>👍 Best time</h4><ul>${items(d.best, "why")}</ul>` : ""}
+      ${d.avoid.length ? `<h4>⚠️ Avoid</h4><ul>${items(d.avoid, "why")}</ul>` : ""}
+      ${d.events.length ? `<h4>🎎 Holidays and events</h4><ul>${items(d.events, "what")}</ul>` : ""}
+      ${d.tips.length ? `<h4>💡 Tips</h4><ul>${d.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}` : ""}
+    ${g.error ? `<p class="guide-note danger">Couldn't ${d ? "refresh" : "get"} tips: ${esc(g.error)}</p>` : ""}
+    <div class="guide-foot"><span>${d ? `AI-written by Gemini, ${esc((g.updated_at || "").slice(0, 10))}. Check dates before booking.` : ""}</span>
+      <button class="chip" id="guide-refresh">${d ? "Refresh" : "Try again"}</button></div>
+  </details>`;
+  box.querySelector("details").ontoggle = (e) => localStorage.setItem("guideOpen", e.target.open ? "1" : "0");
+  $("#guide-refresh").onclick = async (e) => {
+    const b = e.target;
+    b.disabled = true;
+    b.innerHTML = `<span class="spinner"></span>`;
+    try {
+      const fresh = await api("/guide", { method: "POST", body: JSON.stringify({ country: countryName, city: cityName }) });
+      if (fresh) renderGuide(box, fresh, countryName, cityName);
+      if (fresh?.error) toast("Couldn't refresh: the AI is busy. Try again later.");
+    } catch (err) {
+      toast(err.message);
+      b.disabled = false;
+      b.textContent = "Refresh";
+    }
+  };
 }
 
 function placeHtml(p) {

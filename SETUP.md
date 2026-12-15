@@ -7,7 +7,7 @@ Everything here is free. It takes about 15 minutes, once. No Mac needed.
 1. Open [aistudio.google.com](https://aistudio.google.com) and sign in with a Google account.
 2. Open **Get API key** and create a key. Copy it somewhere for step 2.
 
-The free tier is enough for personal use (each screenshot is one request). On the free tier Google may use requests to improve its products, so don't send private chats.
+The free tier is enough for personal use (each screenshot is one request, plus one more the first time a new city appears, for its "When to go" guide). On the free tier Google may use requests to improve its products, so don't send private chats.
 
 ## 2. Put the backend and app on Cloudflare (10 minutes)
 
@@ -50,6 +50,7 @@ If the AI is busy (free-tier limit), the notification says "Saved for later". Th
 ## Using the app
 
 - **Countries › cities › places.** Each place has its note, where it came from, and a button to open it in your map app.
+- **When to go** at the top of each city: the best months, when to avoid it (weather, crowds, holidays), dated holidays and events for the next year, and timing tips. Gemini writes it once when the city first appears; tap **Refresh** to rewrite it, for example next year. Tap the heading to fold it away.
 - **Plan route** on a city, or **Plan route for all of …** on a country. Choose the days, an optional hotel, how you'll get around, and Apple, Google or Baidu Maps. You get a day-by-day plan with route buttons that open the map app with the stops filled in.
   - Apple Maps: one route per day.
   - Google Maps: one route per day, split in two when a day has more than 9 stops in between.
