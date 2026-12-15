@@ -173,3 +173,19 @@ pre.raw { white-space: pre-wrap; word-break: break-word; font-size: 13px; backgr
 :root[data-theme="dark"] .check.ok { color: #30d158; }
 :root[data-theme="dark"] .check.warn { color: #ff9f0a; }
 .check-note { font-size: 13px; color: var(--muted); margin-top: 4px; }
+
+/* Swipe left on a country, city or place to delete it. */
+.swipe { position: relative; overflow: hidden; border-bottom: 0.5px solid var(--line); }
+.swipe:last-child { border-bottom: 0; }
+.swipe > .swipe-front > .row, .swipe > .swipe-front > .place { border-bottom: 0; }
+.swipe-front {
+  position: relative; background: var(--card); transition: transform .22s ease;
+  touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.swipe-del {
+  position: absolute; inset: 0 0 0 auto; width: 100%; padding: 0 22px 0 0; border: 0;
+  background: var(--danger); color: #fff; font-size: 16px; font-weight: 600; text-align: right; cursor: pointer;
+}
+.swipe:not(.open):not(.dragging) .swipe-del { visibility: hidden; }
+.swipe.open:not(.dragging) .swipe-del { width: 88px; }
+.primary.danger-fill { background: var(--danger); color: #fff; }
