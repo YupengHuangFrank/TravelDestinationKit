@@ -167,6 +167,7 @@ async function city(countryName, cityName) {
   const real = places.filter((p) => p.verified !== "doubtful");
   const groups = TYPE_ORDER.map((t) => [t, real.filter((p) => p.type === t)]).filter(([, l]) => l.length);
   view.innerHTML = `
+    <div id="photo"></div>
     <div class="big">${esc(cityName)}</div>
     <p class="sub">${places[0].city_local ? esc(places[0].city_local) + " · " : ""}${places.length} places · ${esc(countryName)}</p>
     <div id="guide"></div>
@@ -227,12 +228,23 @@ async function loadGuide(countryName, cityName, tries = 0) {
   renderGuide(box, g, countryName, cityName, waiting && tries < 10);
 }
 
+function renderPhoto(photo) {
+  const box = $("#photo");
+  if (!box) return;
+  if (!photo) return (box.innerHTML = "");
+  const credit = `📷 ${esc(photo.artist)} · ${photo.license_url ? `<a href="${esc(photo.license_url)}" target="_blank" rel="noopener">${esc(photo.license)}</a>` : esc(photo.license)} · <a href="${esc(photo.file_page)}" target="_blank" rel="noopener">Wikimedia Commons</a>`;
+  box.innerHTML = `<figure class="hero">
+    <img src="${esc(photo.url)}" alt="${esc(photo.article)}" width="${photo.width}" height="${photo.height}" loading="lazy" onerror="this.closest('figure').remove()">
+    <figcaption>${credit}</figcaption></figure>`;
+}
+
 function renderGuide(box, g, countryName, cityName, updating = false) {
   const d = g.guide;
+  renderPhoto(d?.photo);
   const items = (list, key) => list.map((x) => `<li><b>${esc(x.when)}</b> ${esc(x[key])}</li>`).join("");
   box.innerHTML = `<details class="guide" ${guideOpen() ? "open" : ""}>
     <summary class="guide-head"><span>🏙️ 城市指南</span><span class="chev">›</span></summary>
-    ${updating ? `<p class="guide-note"><span class="spinner"></span> 正在更新为中文版…</p>` : ""}
+    ${updating ? `<p class="guide-note"><span class="spinner"></span> 正在更新指南…</p>` : ""}
     ${d ? `
       ${d.intro ? `<p class="guide-summary">${esc(d.intro)}</p>` : ""}
       ${d.highlights?.length ? `<h4>📍 值得去的地方</h4><ul>${d.highlights.map((h) => `<li><b>${esc(h.name)}</b> ${esc(h.why)}</li>`).join("")}</ul>` : ""}

@@ -22,7 +22,7 @@ test("normalizeGuide fixes months and drops junk", () => {
     tips: ["Go early", "", 5],
   });
   assert.equal(g.summary, "Go in spring.");
-  assert.equal(g.v, 2);
+  assert.equal(g.v, 3);
   assert.equal(g.intro, "成都是四川省会。");
   assert.deepEqual(g.highlights, [{ name: "宽窄巷子", why: "老街" }]);
   assert.equal(g.months.length, 12);
