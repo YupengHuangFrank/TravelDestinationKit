@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nameInText, pickHit, normalize } from "../src/verify.ts";
+import { nameInText, pickHit, normalize, cityFromAddress } from "../src/verify.ts";
 
 test("name found in OCR text despite spaces and punctuation", () => {
   assert.ok(nameInText("鹤鸣茶社", "下午去 鹤 鸣 茶社 喝茶！"));
@@ -25,4 +25,11 @@ test("map hit must be near the AI's guess", () => {
   assert.equal(pickHit(hits, { lat: 30.65, lng: 104.05 })?.display_name, "Chengdu");
   assert.equal(pickHit(hits, { lat: null, lng: null })?.display_name, "Beijing branch");
   assert.equal(pickHit([hits[0]], { lat: 30.65, lng: 104.05 }), null);
+});
+
+test("city comes from the OpenStreetMap address, never a county or state", () => {
+  assert.equal(cityFromAddress({ city: "Miami", county: "Miami-Dade County" }), "Miami");
+  assert.equal(cityFromAddress({ town: "Crystal River", county: "Citrus County" }), "Crystal River");
+  assert.equal(cityFromAddress({ county: "Citrus County", country: "United States" }), "");
+  assert.equal(cityFromAddress(undefined), "");
 });
