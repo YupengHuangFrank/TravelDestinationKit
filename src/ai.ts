@@ -7,6 +7,8 @@ export interface AiEnv {
   GEMINI_BASE_URL?: string; // only for local tests
 }
 
+import { HANZI_COUNTRY_NAMES } from "./guide.ts";
+
 export class AiError extends Error {
   status: number;
   constructor(message: string, status = 0) {
@@ -61,7 +63,8 @@ Rules:
 - Only include places with a real name. Skip vague mentions like "那家店", "附近的小吃", "the cafe downstairs".
 - Keep each name exactly as written in the post.
 - Work out the country and city from the post, hashtags (#成都美食), addresses or the places themselves.
-- country and city are English names ("China", "Chengdu"); country_local and city_local are the local names ("中国", "成都"). country_code is the ISO 3166 two-letter code.
+- country and city are English names ("China", "Chengdu"). country_code is the ISO 3166 two-letter code.
+- country_local and city_local: in ${HANZI_COUNTRY_NAMES}, the Chinese name in Chinese characters ("中国", "成都"; "泰国", "曼谷"; "韩国", "首尔"; "日本", "东京"; "越南", "河内"; "马来西亚", "吉隆坡"; "新加坡", "新加坡"). Everywhere else, the same Latin-alphabet name as country and city ("Bahamas", "Nassau").
 - If a country and city match one in the existing list below, use exactly those names.
 - If you can't tell the city, use "Unsorted" for city and your best guess for country, or "Unsorted" for both.
 - query is what a map app should search for: name, plus district if mentioned, plus city, in the local language. Example: "鹤鸣茶社 人民公园 成都".
