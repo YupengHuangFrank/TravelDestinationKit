@@ -12,7 +12,7 @@ The free tier is enough for personal use (each screenshot is one request). On th
 ## 2. Put the backend and app on Cloudflare (10 minutes)
 
 1. Create a free account at [dash.cloudflare.com](https://dash.cloudflare.com/sign-up).
-2. Go to **Workers & Pages › Create › Import a repository**. Connect GitHub and pick **TravelDestinationKit**, branch `main`. Keep the default build settings (deploy command `npx wrangler deploy`) and click **Deploy**. Cloudflare creates the database by itself on this first deploy.
+2. Go to **Workers & Pages › Create › Import a repository**. Connect GitHub and pick **TravelDestinationKit**, branch `main`. Keep the default build settings (deploy command `npx wrangler deploy`) and click **Deploy**. The database (`travel-place-saver`) already exists and is linked in `wrangler.jsonc`.
 3. When it finishes, open the Worker's **Settings › Variables and Secrets** and add two **Secrets**:
    - `GEMINI_API_KEY`: the key from step 1.
    - `APP_TOKEN`: a long password you make up, for example four random words. The app and the Shortcut both use it.
