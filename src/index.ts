@@ -171,9 +171,19 @@ async function processCapture(env: Env, captureId: number, screenText: string): 
 }
 
 async function capture(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-  const body = (await req.json().catch(() => ({}))) as { text?: string };
+  const raw = await req.text();
+  let body: { text?: unknown } = {};
+  try {
+    body = JSON.parse(raw);
+  } catch {}
   const screenText = str(body.text, 20000);
-  if (!screenText) return text("No text was sent. Check that the Shortcut sends the extracted text.", 400);
+  if (!screenText) {
+    // Keep a record so the "Recent screenshots" page shows what the Shortcut actually sent.
+    const detail = `No text was sent. Content-Type: ${req.headers.get("content-type") || "none"}. Body: ${raw.slice(0, 500) || "(empty)"}`;
+    console.log(detail);
+    await env.DB.prepare("INSERT INTO captures (text, status, error) VALUES (?, 'done', ?)").bind("", detail).run();
+    return text("No text was sent. Check that the Shortcut sends the extracted text.", 400);
+  }
   const row = await env.DB.prepare("INSERT INTO captures (text) VALUES (?) RETURNING id").bind(screenText).first<{ id: number }>();
   try {
     const message = await processCapture(env, row!.id, screenText);
