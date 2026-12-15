@@ -526,6 +526,7 @@ export default {
       if (path === "/guide" && method === "GET") return await getGuide(url, env, ctx);
       if (path === "/guide" && method === "POST") return await refreshGuide(req, env);
       if (path === "/captures" && method === "GET") return await listCaptures(env);
+      if (path === "/scope" && method === "DELETE") return await deleteScope(url, env);
       if (path === "/places/verify" && method === "POST") return json({ checked: await verifyPending(env, 5) });
       const r = path.match(/^\/captures\/(\d+)\/retry$/);
       if (r && method === "POST") return await retryOne(Number(r[1]), env, ctx);
@@ -546,3 +547,19 @@ export default {
     }
   },
 } satisfies ExportedHandler<Env>;
+
+// Deletes every place in a country, or in one city of it, with its saved plans and city guides.
+// Screenshot records are kept, so "Recent screenshots" still shows what was sent.
+async function deleteScope(url: URL, env: Env) {
+  const country = url.searchParams.get("country") ?? "";
+  const city = url.searchParams.get("city") ?? "";
+  if (!country) return json({ error: "country is required" }, 400);
+  const where = city ? "country = ? AND city = ?" : "country = ?";
+  const args = city ? [country, city] : [country];
+  const res = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM places WHERE ${where}`).bind(...args),
+    env.DB.prepare(city ? "DELETE FROM plans WHERE country = ? AND (city = ? OR city = '')" : "DELETE FROM plans WHERE country = ?").bind(...args),
+    env.DB.prepare(`DELETE FROM city_guides WHERE ${where}`).bind(...args),
+  ]);
+  return json({ ok: true, deleted: res[0].meta.changes ?? 0 });
+}

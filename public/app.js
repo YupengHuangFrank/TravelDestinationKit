@@ -96,16 +96,17 @@ async function home() {
     <p class="sub">${total} saved in ${countries.size} ${countries.size === 1 ? "country" : "countries"}</p>
     ${pendingBanner(pending)}
     ${countries.size ? `<div class="list">${[...countries.values()].map((c) => `
-      <a class="row" href="#/country/${enc(c.country)}">
+      ${swipe(`<a class="row" href="#/country/${enc(c.country)}">
         <span class="emoji">${flag(c.country_code)}</span>
         <span class="main"><div class="name">${esc(both(c.country, c.country_local))}</div>
           <div class="meta">${c.cities} ${c.cities === 1 ? "city" : "cities"}</div></span>
         <span class="count">${c.places}</span><span class="chev">›</span>
-      </a>`).join("")}</div>` : emptyState()}
+      </a>`, { country: c.country, places: c.places, label: both(c.country, c.country_local) })}`).join("")}</div>` : emptyState()}
     <button class="secondary" id="add-text">＋ Add places from text</button>
     <a class="secondary" href="#/captures" style="text-align:center;text-decoration:none">🧾 Recent screenshots: what was sent to the AI</a>`;
   $("#add-text").onclick = addFromText;
   bindRetry();
+  bindSwipes();
 }
 
 function emptyState() {
@@ -146,14 +147,15 @@ async function country(name) {
     <div class="big">${flag(c.country_code)} ${esc(name)}</div>
     <p class="sub">${c.country_local ? esc(c.country_local) + " · " : ""}${total} places in ${cities.length} ${cities.length === 1 ? "city" : "cities"}</p>
     <div class="list">${cities.map((s) => `
-      <a class="row" href="#/city/${enc(name)}/${enc(s.city)}">
+      ${swipe(`<a class="row" href="#/city/${enc(name)}/${enc(s.city)}">
         <span class="main"><div class="name">${esc(both(s.city, s.city_local))}</div></span>
         <span class="count">${s.places}</span><span class="chev">›</span>
-      </a>`).join("")}</div>
+      </a>`, { country: name, city: s.city, places: s.places, label: both(s.city, s.city_local) })}`).join("")}</div>
     <button class="primary" id="plan">🗺️ Plan route for all of ${esc(name)}</button>
     <button class="secondary" id="last" hidden>Show last plan</button>`;
   $("#plan").onclick = () => planSheet(name, "");
   showLastPlanButton(name, "");
+  bindSwipes();
 }
 
 async function city(countryName, cityName) {
@@ -195,6 +197,7 @@ async function city(countryName, cityName) {
     await api(`/places/${p.id}`, { method: "PATCH", body: JSON.stringify({ visited: !p.visited }) });
     route();
   }));
+  bindSwipes();
   showLastPlanButton(countryName, cityName);
   loadGuide(countryName, cityName);
 }
@@ -288,6 +291,10 @@ function checkBadge(p) {
 }
 
 function placeHtml(p) {
+  return swipe(placeCard(p), { place: p.id, label: p.name });
+}
+
+function placeCard(p) {
   return `<div class="place ${p.visited ? "visited" : ""}">
     <div class="top"><span class="name">${esc(p.name)}</span>${checkBadge(p)}<span class="tag">${esc(p.source)}</span></div>
     ${p.note ? `<div class="note">${esc(p.note)}</div>` : ""}
@@ -414,6 +421,121 @@ async function planView(countryName, cityName) {
       <a class="row" href="${esc(l.link)}" target="_blank" rel="noopener"><span class="main"><div class="name">${esc(l.name)}</div><div class="meta">${esc(l.city)}</div></span><span class="chev">›</span></a>`).join("")}</div>` : ""}
     <button class="secondary" id="replan">Plan again</button>`;
   $("#replan").onclick = () => planSheet(countryName, cityName);
+}
+
+// ---------- swipe to delete ----------
+
+// Wraps a row so it can be swiped left to show a red Delete button behind it.
+function swipe(inner, target) {
+  const data = Object.entries(target).map(([k, v]) => `data-${k}="${esc(String(v))}"`).join(" ");
+  return `<div class="swipe" ${data}><button class="swipe-del" type="button" tabindex="-1">Delete</button><div class="swipe-front">${inner}</div></div>`;
+}
+
+const SWIPE_OPEN = 88;
+let openSwipe = null;
+
+function closeSwipe(except) {
+  if (openSwipe && openSwipe !== except) {
+    openSwipe.querySelector(".swipe-front").style.transform = "";
+    openSwipe.classList.remove("open");
+  }
+  if (openSwipe !== except) openSwipe = null;
+}
+
+function bindSwipes() {
+  openSwipe = null;
+  view.querySelectorAll(".swipe").forEach((el) => {
+    const front = el.querySelector(".swipe-front");
+    let x0 = 0, y0 = 0, dx = 0, base = 0, dragging = false, decided = false, horizontal = false, moved = false;
+    front.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      x0 = e.clientX; y0 = e.clientY; dx = 0; moved = false;
+      base = el.classList.contains("open") ? -SWIPE_OPEN : 0;
+      dragging = true; decided = false; horizontal = false;
+      closeSwipe(el);
+    });
+    front.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const mx = e.clientX - x0, my = e.clientY - y0;
+      if (!decided) {
+        if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+        decided = true;
+        horizontal = Math.abs(mx) > Math.abs(my);
+        if (!horizontal) { dragging = false; return; }
+        front.setPointerCapture?.(e.pointerId);
+        front.style.transition = "none";
+        el.classList.add("dragging");
+      }
+      moved = true;
+      dx = Math.min(0, Math.max(-el.offsetWidth * 0.8, base + mx));
+      front.style.transform = `translateX(${dx}px)`;
+    });
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      front.style.transition = "";
+      el.classList.remove("dragging");
+      if (!horizontal) return;
+      if (dx < -el.offsetWidth * 0.55) return askDelete(el);
+      if (dx < -SWIPE_OPEN / 2) {
+        front.style.transform = `translateX(${-SWIPE_OPEN}px)`;
+        el.classList.add("open");
+        openSwipe = el;
+      } else {
+        front.style.transform = "";
+        el.classList.remove("open");
+        if (openSwipe === el) openSwipe = null;
+      }
+    };
+    front.addEventListener("pointerup", end);
+    front.addEventListener("pointercancel", end);
+    // A swipe must not also open the row's link, and a tap on an open row just closes it.
+    front.addEventListener("click", (e) => {
+      if (moved || el.classList.contains("open")) {
+        e.preventDefault(); e.stopPropagation();
+        if (!moved) closeSwipe();
+        moved = false;
+      }
+    }, true);
+    el.querySelector(".swipe-del").onclick = () => askDelete(el);
+  });
+}
+
+async function askDelete(el) {
+  const d = el.dataset;
+  const front = el.querySelector(".swipe-front");
+  const reset = () => { front.style.transform = ""; el.classList.remove("open", "dragging"); openSwipe = null; };
+  el.classList.add("open");
+  if (d.place) {
+    el.classList.add("dragging");
+    front.style.transform = "translateX(-100%)";
+    try {
+      await api(`/places/${d.place}`, { method: "DELETE" });
+      toast(`Deleted ${d.label}`);
+    } catch (e) { reset(); return toast(e.message); }
+    treeCache = null;
+    return route();
+  }
+  const what = d.city ? "city" : "country";
+  const n = Number(d.places);
+  sheetBody.innerHTML = `
+    <h2>Delete ${esc(d.label)}?</h2>
+    <p class="sub" style="margin:0 0 16px">This deletes ${n === 1 ? "the 1 place" : `all ${n} places`} saved in this ${what}${d.city ? "" : ", in every city"}, plus its saved route plans and city guides. It can't be undone.</p>
+    <div class="sheet-actions">
+      <button class="secondary" value="cancel" formnovalidate>Cancel</button>
+      <button class="primary danger-fill" value="delete">Delete ${n} ${n === 1 ? "place" : "places"}</button>
+    </div>`;
+  sheet.showModal();
+  sheet.onclose = async () => {
+    if (sheet.returnValue !== "delete") return reset();
+    const q = `country=${enc(d.country)}${d.city ? `&city=${enc(d.city)}` : ""}`;
+    try {
+      const r = await api(`/scope?${q}`, { method: "DELETE" });
+      toast(`Deleted ${d.label} (${r.deleted} ${r.deleted === 1 ? "place" : "places"})`);
+    } catch (e) { reset(); return toast(e.message); }
+    treeCache = null;
+    route();
+  };
 }
 
 // ---------- editing ----------
