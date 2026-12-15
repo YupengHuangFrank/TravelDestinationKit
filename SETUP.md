@@ -1,0 +1,68 @@
+# Setup
+
+Everything here is free. It takes about 15 minutes, once. No Mac needed.
+
+## 1. Get a Gemini API key (2 minutes)
+
+1. Open [aistudio.google.com](https://aistudio.google.com) and sign in with a Google account.
+2. Open **Get API key** and create a key. Copy it somewhere for step 2.
+
+The free tier is enough for personal use (each screenshot is one request). On the free tier Google may use requests to improve its products, so don't send private chats.
+
+## 2. Put the backend and app on Cloudflare (10 minutes)
+
+1. Create a free account at [dash.cloudflare.com](https://dash.cloudflare.com/sign-up).
+2. Go to **Workers & Pages › Create › Import a repository**. Connect GitHub and pick **TravelDestinationKit**, branch `main`. Keep the default build settings (deploy command `npx wrangler deploy`) and click **Deploy**. Cloudflare creates the database by itself on this first deploy.
+3. When it finishes, open the Worker's **Settings › Variables and Secrets** and add two **Secrets**:
+   - `GEMINI_API_KEY`: the key from step 1.
+   - `APP_TOKEN`: a long password you make up, for example four random words. The app and the Shortcut both use it.
+4. Note the Worker's address, shown at the top: `https://travel-place-saver.<your-name>.workers.dev`.
+
+From now on, every change merged into `main` on GitHub deploys by itself.
+
+## 3. Add the app to the Home Screen (1 minute)
+
+1. On the iPhone, open the Worker address in **Safari**.
+2. Enter the `APP_TOKEN` password.
+3. Tap **Share › Add to Home Screen**. It now opens like a normal app, called **Places**.
+
+## 4. Make the capture Shortcut (3 minutes)
+
+In the **Shortcuts** app, create a new shortcut named **Save Places** with four actions:
+
+1. **Take Screenshot**
+2. **Extract Text from Image** (input: *Screenshot*)
+3. **Get Contents of URL**
+   - URL: `https://travel-place-saver.<your-name>.workers.dev/api/capture`
+   - Tap **Show More**. Method: **POST**.
+   - Headers: add `Authorization` with the value `Bearer ` followed by your password (a space after `Bearer`).
+   - Request Body: **JSON**. Add a **Text** field named `text`, and set its value to the **Text from Image** variable.
+4. **Show Notification**, with the **Contents of URL** variable as the body.
+
+Then turn on the trigger: **Settings › Accessibility › Touch › Back Tap › Double Tap › Save Places**. (On iPhone 15 Pro and later, the Action button works too.)
+
+**Try it:** open a 小红书 post that names a few places and double-tap the back of the phone. A notification like "📍 Saved 3 to 成都: …" appears within a few seconds, and the places show up in the app under the country and city.
+
+If the AI is busy (free-tier limit), the notification says "Saved for later". The text is kept, and the places are added the next time you open the app.
+
+## Using the app
+
+- **Countries › cities › places.** Each place has its note, where it came from, and a button to open it in your map app.
+- **Plan route** on a city, or **Plan route for all of …** on a country. Choose the days, an optional hotel, how you'll get around, and Apple, Google or Baidu Maps. You get a day-by-day plan with route buttons that open the map app with the stops filled in.
+  - Apple Maps: one route per day.
+  - Google Maps: one route per day, split in two when a day has more than 9 stops in between.
+  - Baidu Maps: one link per leg (place to place), because Baidu's links can't hold stops in between.
+- **Visited** removes a place from future plans without deleting it.
+- **Edit** fixes a name, the search text used for maps, or moves the place to another city.
+- **＋ Add places from text** on the home screen: paste any text (a comment, a list from a friend).
+- The last plan for each city or country is kept, so you can reopen it without waiting.
+
+## If something goes wrong
+
+| Problem | Fix |
+|---|---|
+| The app or Shortcut says "Wrong or missing token" | The password must match `APP_TOKEN` exactly. In the Shortcut, the header value is `Bearer yourpassword`. |
+| "GEMINI_API_KEY is not set on the server" | Add the secret in Cloudflare (step 2.3). |
+| "Gemini 404: model … not found" | Google renamed the model. Pick a current Flash-Lite and Flash name at [ai.google.dev/gemini-api/docs/models](https://ai.google.dev/gemini-api/docs/models) and change `GEMINI_MODEL` and `PLAN_MODEL` in `wrangler.jsonc` (or as variables in Cloudflare). |
+| The app doesn't load in mainland China | `workers.dev` addresses are often blocked there. Adding a cheap custom domain to the Worker usually fixes it. |
+| A place opens the wrong spot in the map app | Tap **Edit** and make the "Search text for maps" more specific, for example add the district. |

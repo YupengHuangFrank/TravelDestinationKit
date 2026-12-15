@@ -163,30 +163,15 @@ The phone is an iPhone 17, which can run Apple Intelligence. But where the phone
 - Back Tap is occasionally triggered by accident; the notification makes a stray save obvious.
 - Route order is a heuristic. Opening hours are not checked in v1.
 
-## Changes made while building (v1)
+## Update: app + backend (replaces the Shortcuts-only build)
 
-The first version is built by hand in the Shortcuts app ([build guide](../shortcuts/README.md)), so it trades a few features for fewer actions:
+After reading the hand-build guide, the shortcuts-only approach was judged too complicated. The design is now:
 
-- **Gemini is the default AI**, through one helper shortcut ("Ask AI"). Apple Intelligence and GLM Flash are swaps inside that one shortcut.
-- **No Apple Maps lookup when saving.** The AI writes a "maps query" (name + district + city in the local language) and an approximate coordinate for each place. The coordinate is only used to group places into days; route links use the maps query, so the map app finds the real place. This cut about ten actions and works the same for Apple, Google and Baidu.
-- **City files are plain text** (`TravelPlaces/<City>.txt`, one `name | maps query | type | note | lat,lng | source` line per place) instead of JSON Lines. Easy to read and edit in the Files app, and the planning AI reads it as-is.
-- **Back Tap only.** The share-a-screenshot path can be added later.
-- **Baidu links are one per leg** (place to place), because Baidu's web link has no stops in between.
+- **Capture Shortcut, 4 actions:** Take Screenshot › Extract Text › POST the text to the backend › show the reply as a notification. OCR stays on the phone.
+- **Backend:** a Cloudflare Worker with a D1 database (both free). It calls Gemini to find the places, city and country, removes duplicates, and saves them. The Gemini key lives on the server, and the phone never calls Google, which also helps in mainland China. If Gemini is busy, the text is stored and retried when the app opens.
+- **App:** a web app served by the same Worker and added to the Home Screen. Countries › cities › places, with edit, move, visited and delete. **Plan route** works for a city or a whole country.
+- **Planning:** Gemini groups places into days and orders them; the server builds the map links (Apple: one per day; Google: split after 9 stops; Baidu: one per leg). Walking vs transit is chosen per day from the distances.
+- **Places are not looked up in a map service.** Gemini writes a search phrase and approximate coordinates; links use the phrase so the map app finds the real place. Coordinates are only used to group places into days.
+- **Access:** one shared password (`APP_TOKEN`) for the app and the Shortcut.
 
-## Build order
-
-1. Shared "Ask LLM" step with the provider switch (Apple Intelligence, Gemini, GLM Flash).
-2. Capture shortcut with iCloud file and notification. Test on 10 real 小红书 and Bilibili screenshots.
-3. Plan shortcut with per-trip travel mode and map app, Apple Maps links first.
-4. Google and Baidu links, including the Baidu stop limit check and day splitting.
-5. Later: "Sort places" for `_Unsorted`, CSV export for My Maps, opening hours, Amap.
-
-The shortcuts themselves will be shared as iCloud links, with the prompts kept in this repo so they can be versioned.
-
-## Open questions
-
-1. Where was the iPhone 17 bought, and is its region set to mainland China? Open Settings > Apple Intelligence & Siri: if that page is there and can be turned on, Apple Intelligence is available.
-2. Which iOS version is on it? Apple Maps multi-stop links need iOS 18.4 or later, and "Use Model" needs iOS 26 or later.
-3. Is the Baidu Maps app installed on that phone? Baidu links open only in the app.
-4. Back Tap, Action button, or share-from-screenshot: which trigger feels most natural?
-5. Do you want a map view of all saved pins (via My Maps) in the first version, or are per-day links enough for now?
+The sections above describe the earlier Shortcuts-only design and are kept for reference.

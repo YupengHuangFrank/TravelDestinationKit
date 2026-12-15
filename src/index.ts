@@ -1,0 +1,344 @@
+import { AiError, askGemini, extractPrompt, planPrompt, type AiEnv } from "./ai.ts";
+import { dayLinks, placeLink, type MapApp, type Stop, type TravelMode } from "./links.ts";
+
+interface Env extends AiEnv {
+  DB: D1Database;
+  ASSETS: Fetcher;
+  APP_TOKEN: string;
+}
+
+interface PlaceRow {
+  id: number;
+  name: string;
+  query: string;
+  type: string;
+  note: string;
+  lat: number | null;
+  lng: number | null;
+  country: string;
+  country_local: string;
+  country_code: string;
+  city: string;
+  city_local: string;
+  source: string;
+  visited: number;
+  created_at: string;
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS captures (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  error TEXT,
+  place_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS places (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  query TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'sight',
+  note TEXT NOT NULL DEFAULT '',
+  lat REAL,
+  lng REAL,
+  country TEXT NOT NULL,
+  country_local TEXT NOT NULL DEFAULT '',
+  country_code TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL,
+  city_local TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'other',
+  visited INTEGER NOT NULL DEFAULT 0,
+  capture_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS places_scope ON places (country, city);
+CREATE TABLE IF NOT EXISTS plans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  country TEXT NOT NULL,
+  city TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);`;
+
+let schemaReady = false;
+async function ensureSchema(db: D1Database) {
+  if (schemaReady) return;
+  await db.batch(
+    SCHEMA.split(";")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => db.prepare(s)),
+  );
+  schemaReady = true;
+}
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+const text = (body: string, status = 200) =>
+  new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
+
+function authorized(req: Request, env: Env): boolean {
+  if (!env.APP_TOKEN) return false;
+  const header = req.headers.get("authorization") ?? "";
+  return header === `Bearer ${env.APP_TOKEN}`;
+}
+
+const TYPES = new Set(["food", "sight", "shop", "nightlife", "stay", "activity"]);
+const str = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const normName = (s: string) => s.toLowerCase().replace(/[\s·・\-_'"“”‘’()（）]/g, "");
+
+// ---------- capture ----------
+
+async function existingScopes(db: D1Database): Promise<string> {
+  const { results } = await db
+    .prepare("SELECT DISTINCT country, country_local, city, city_local FROM places ORDER BY country, city")
+    .all<{ country: string; country_local: string; city: string; city_local: string }>();
+  return results.map((r) => `${r.country} (${r.country_local}) / ${r.city} (${r.city_local})`).join("\n");
+}
+
+/** Sends one capture's text to the AI and saves the places it finds. Returns a short message. */
+async function processCapture(env: Env, captureId: number, screenText: string): Promise<string> {
+  const db = env.DB;
+  try {
+    const answer = (await askGemini(env, extractPrompt(screenText, await existingScopes(db)), env.GEMINI_MODEL || "gemini-3.5-flash-lite")) as {
+      places?: Record<string, unknown>[];
+      source?: string;
+    };
+    const source = str(answer.source, 20) || "other";
+    const saved: { name: string; city: string }[] = [];
+    let skipped = 0;
+    for (const p of answer.places ?? []) {
+      const name = str(p.name);
+      if (!name) continue;
+      const country = str(p.country, 80) || "Unsorted";
+      const city = str(p.city, 80) || "Unsorted";
+      const { results: same } = await db
+        .prepare("SELECT name FROM places WHERE country = ? AND city = ?")
+        .bind(country, city)
+        .all<{ name: string }>();
+      if (same.some((s) => normName(s.name) === normName(name))) {
+        skipped++;
+        continue;
+      }
+      const type = TYPES.has(str(p.type)) ? str(p.type) : "sight";
+      await db
+        .prepare(
+          `INSERT INTO places (name, query, type, note, lat, lng, country, country_local, country_code, city, city_local, source, capture_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          name,
+          str(p.query) || `${name} ${str(p.city_local) || city}`,
+          type,
+          str(p.note, 300),
+          num(p.lat),
+          num(p.lng),
+          country,
+          str(p.country_local, 80),
+          str(p.country_code, 2).toUpperCase(),
+          city,
+          str(p.city_local, 80),
+          source,
+          captureId,
+        )
+        .run();
+      saved.push({ name, city: str(p.city_local, 80) || city });
+    }
+    await db.prepare("UPDATE captures SET status = 'done', error = NULL, place_count = ? WHERE id = ?").bind(saved.length, captureId).run();
+    if (!saved.length) return skipped ? `Already saved (${skipped} place${skipped > 1 ? "s" : ""})` : "No places found in this screenshot";
+    const cities = [...new Set(saved.map((s) => s.city))].join(", ");
+    return `📍 Saved ${saved.length} to ${cities}: ${saved.map((s) => s.name).join(", ")}`;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await db.prepare("UPDATE captures SET status = 'failed', error = ? WHERE id = ?").bind(msg.slice(0, 500), captureId).run();
+    throw e;
+  }
+}
+
+async function capture(req: Request, env: Env): Promise<Response> {
+  const body = (await req.json().catch(() => ({}))) as { text?: string };
+  const screenText = str(body.text, 20000);
+  if (!screenText) return text("No text was sent. Check that the Shortcut sends the extracted text.", 400);
+  const row = await env.DB.prepare("INSERT INTO captures (text) VALUES (?) RETURNING id").bind(screenText).first<{ id: number }>();
+  try {
+    return text(await processCapture(env, row!.id, screenText));
+  } catch (e) {
+    // Never lose a screenshot: the text is kept and retried when the app is opened.
+    const busy = e instanceof AiError && (e.status === 429 || e.status >= 500);
+    return text(busy ? "Saved for later: the AI is busy. Places will appear when you open the app." : `Saved for later: ${e instanceof Error ? e.message : e}`);
+  }
+}
+
+async function retryCaptures(env: Env): Promise<Response> {
+  const { results } = await env.DB.prepare("SELECT id, text FROM captures WHERE status != 'done' ORDER BY id LIMIT 5").all<{ id: number; text: string }>();
+  const messages: string[] = [];
+  for (const c of results) {
+    try {
+      messages.push(await processCapture(env, c.id, c.text));
+    } catch (e) {
+      messages.push(`Still waiting: ${e instanceof Error ? e.message : e}`);
+      break; // the AI is still failing; try again later
+    }
+  }
+  return json({ messages, pending: await pendingCount(env.DB) });
+}
+
+async function pendingCount(db: D1Database) {
+  return (await db.prepare("SELECT COUNT(*) AS n FROM captures WHERE status != 'done'").first<{ n: number }>())!.n;
+}
+
+// ---------- browse ----------
+
+async function tree(env: Env): Promise<Response> {
+  const { results } = await env.DB.prepare(
+    `SELECT country, MAX(country_local) AS country_local, MAX(country_code) AS country_code, city, MAX(city_local) AS city_local,
+            COUNT(*) AS places, SUM(visited) AS visited
+     FROM places GROUP BY country, city ORDER BY country, city`,
+  ).all();
+  return json({ scopes: results, pending: await pendingCount(env.DB) });
+}
+
+async function listPlaces(url: URL, env: Env): Promise<Response> {
+  const country = url.searchParams.get("country") ?? "";
+  const city = url.searchParams.get("city");
+  const stmt = city
+    ? env.DB.prepare("SELECT * FROM places WHERE country = ? AND city = ? ORDER BY type, id").bind(country, city)
+    : env.DB.prepare("SELECT * FROM places WHERE country = ? ORDER BY city, type, id").bind(country);
+  const { results } = await stmt.all<PlaceRow>();
+  const app = (url.searchParams.get("app") as MapApp) || "apple";
+  return json({ places: results.map((p) => ({ ...p, link: placeLink(app, toStop(p)) })) });
+}
+
+async function updatePlace(id: number, req: Request, env: Env): Promise<Response> {
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const fields = ["name", "query", "note", "type", "country", "country_local", "city", "city_local"];
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  for (const f of fields) {
+    if (typeof body[f] === "string" && (body[f] as string).trim()) {
+      sets.push(`${f} = ?`);
+      values.push(str(body[f], 300));
+    }
+  }
+  if (typeof body.visited === "boolean") {
+    sets.push("visited = ?");
+    values.push(body.visited ? 1 : 0);
+  }
+  if (!sets.length) return json({ error: "Nothing to change" }, 400);
+  await env.DB.prepare(`UPDATE places SET ${sets.join(", ")} WHERE id = ?`).bind(...values, id).run();
+  return json({ ok: true });
+}
+
+// ---------- plan ----------
+
+function toStop(p: PlaceRow): Stop {
+  return { name: p.name, query: p.query, lat: p.lat, lng: p.lng, region: p.city_local || p.city };
+}
+
+const MODE_TEXT: Record<TravelMode, string> = {
+  walk_transit: "walking + public transit",
+  driving: "driving",
+  cycling: "cycling",
+};
+
+async function plan(req: Request, env: Env): Promise<Response> {
+  const body = (await req.json().catch(() => ({}))) as {
+    country?: string;
+    city?: string;
+    days?: number;
+    hotel?: string;
+    mode?: TravelMode;
+    app?: MapApp;
+  };
+  const country = str(body.country, 80);
+  const city = str(body.city, 80);
+  const days = Math.min(Math.max(Math.round(Number(body.days) || 1), 1), 30);
+  const hotel = str(body.hotel, 200);
+  const mode: TravelMode = body.mode && body.mode in MODE_TEXT ? body.mode : "walk_transit";
+  const app: MapApp = body.app === "google" || body.app === "baidu" ? body.app : "apple";
+
+  const stmt = city
+    ? env.DB.prepare("SELECT * FROM places WHERE country = ? AND city = ? AND visited = 0 ORDER BY id").bind(country, city)
+    : env.DB.prepare("SELECT * FROM places WHERE country = ? AND visited = 0 ORDER BY city, id").bind(country);
+  const { results: places } = await stmt.all<PlaceRow>();
+  if (!places.length) return json({ error: "There are no places to plan here yet." }, 400);
+
+  const lines = places.map((p, i) => `${i} | ${p.name} | ${p.city} | ${p.type} | ${p.note} | ${p.lat ?? "?"},${p.lng ?? "?"}`).join("\n");
+  const scope = city ? `${places[0].city_local || city}, ${country}` : country;
+  let answer: { summary?: string; days?: { title?: string; city?: string; items?: { i: number; time?: string; tip?: string }[] }[]; leftover?: number[] };
+  try {
+    const prompt = planPrompt({ scope, days, hotel, mode: MODE_TEXT[mode], places: lines });
+    try {
+      answer = (await askGemini(env, prompt, env.PLAN_MODEL || "gemini-3.6-flash")) as typeof answer;
+    } catch (e) {
+      // The bigger model has a smaller free quota; fall back to the light one.
+      if (!(e instanceof AiError) || e.status === 0 || e.status === 400) throw e;
+      answer = (await askGemini(env, prompt, env.GEMINI_MODEL || "gemini-3.5-flash-lite")) as typeof answer;
+    }
+  } catch (e) {
+    return json({ error: e instanceof Error ? e.message : String(e) }, 502);
+  }
+
+  const used = new Set<number>();
+  const hotelStop: Stop | null = hotel ? { name: hotel, query: hotel, region: places[0].city_local || places[0].city } : null;
+  const outDays = (answer.days ?? []).map((d, n) => {
+    const items = (d.items ?? [])
+      .filter((it) => Number.isInteger(it.i) && places[it.i] && !used.has(it.i))
+      .map((it) => {
+        used.add(it.i);
+        const p = places[it.i];
+        return { id: p.id, name: p.name, type: p.type, note: p.note, city: p.city_local || p.city, time: str(it.time, 20), tip: str(it.tip, 300), link: placeLink(app, toStop(p)) };
+      });
+    const stops = items.map((it) => toStop(places.find((p) => p.id === it.id)!));
+    const points = hotelStop ? [hotelStop, ...stops, hotelStop] : stops;
+    return { title: str(d.title, 120) || `Day ${n + 1}`, items, links: dayLinks(app, points, mode) };
+  }).filter((d) => d.items.length);
+  const leftover = places
+    .map((p, i) => ({ p, i }))
+    .filter(({ i }) => !used.has(i))
+    .map(({ p }) => ({ id: p.id, name: p.name, city: p.city_local || p.city, link: placeLink(app, toStop(p)) }));
+
+  const result = { scope, country, city, days, hotel, mode, app, summary: str(answer.summary, 500), plan: outDays, leftover, created_at: new Date().toISOString() };
+  await env.DB.prepare("INSERT INTO plans (country, city, body) VALUES (?, ?, ?)").bind(country, city, JSON.stringify(result)).run();
+  return json(result);
+}
+
+async function lastPlan(url: URL, env: Env): Promise<Response> {
+  const row = await env.DB.prepare("SELECT body FROM plans WHERE country = ? AND city = ? ORDER BY id DESC LIMIT 1")
+    .bind(url.searchParams.get("country") ?? "", url.searchParams.get("city") ?? "")
+    .first<{ body: string }>();
+  return json(row ? JSON.parse(row.body) : null);
+}
+
+// ---------- router ----------
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
+    if (!authorized(req, env)) return text("Wrong or missing token. Check APP_TOKEN.", 401);
+    await ensureSchema(env.DB);
+
+    const path = url.pathname.slice(4);
+    const method = req.method;
+    try {
+      if (path === "/capture" && method === "POST") return await capture(req, env);
+      if (path === "/captures/retry" && method === "POST") return await retryCaptures(env);
+      if (path === "/tree" && method === "GET") return await tree(env);
+      if (path === "/places" && method === "GET") return await listPlaces(url, env);
+      if (path === "/plan" && method === "POST") return await plan(req, env);
+      if (path === "/plan" && method === "GET") return await lastPlan(url, env);
+      const m = path.match(/^\/places\/(\d+)$/);
+      if (m && method === "PATCH") return await updatePlace(Number(m[1]), req, env);
+      if (m && method === "DELETE") {
+        await env.DB.prepare("DELETE FROM places WHERE id = ?").bind(Number(m[1])).run();
+        return json({ ok: true });
+      }
+      return json({ error: "Not found" }, 404);
+    } catch (e) {
+      return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    }
+  },
+} satisfies ExportedHandler<Env>;

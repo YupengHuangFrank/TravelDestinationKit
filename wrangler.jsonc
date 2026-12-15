@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "travel-place-saver",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Wrangler creates this database on the first deploy.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "travel-place-saver" }
+  ],
+  "vars": {
+    "GEMINI_MODEL": "gemini-3.5-flash-lite",
+    "PLAN_MODEL": "gemini-3.6-flash"
+  }
+  // Secrets, set in the Cloudflare dashboard (Settings > Variables and Secrets):
+  //   GEMINI_API_KEY  your free key from aistudio.google.com
+  //   APP_TOKEN       any long password; the app and the Shortcut send it
+}
