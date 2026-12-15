@@ -138,7 +138,7 @@ label.field textarea { min-height: 120px; resize: vertical; font-family: inherit
 .seg input[type=radio] { display: none !important; }
 
 .guide { background: var(--card); border-radius: 12px; padding: 4px 16px 12px; margin: 4px 0 8px; }
-.guide-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 0 6px; font-weight: 600; cursor: pointer; list-style: none; }
+.guide-head { color: var(--text); font-size: 17px; display: flex; justify-content: space-between; align-items: center; padding: 10px 0 6px; font-weight: 600; cursor: pointer; list-style: none; }
 .guide-head::-webkit-details-marker { display: none; }
 .guide-head .chev { color: var(--muted); font-size: 20px; transition: transform .2s; }
 details.guide[open] .guide-head .chev { transform: rotate(90deg); }
@@ -160,3 +160,6 @@ details.guide:not([open]) { padding-bottom: 4px; }
 .legend { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-top: 6px; }
 .legend .m { width: 10px; height: 10px; padding: 0; border-radius: 3px; margin-left: 6px; }
 .legend .m:first-child { margin-left: 0; }
+.day details.stop { display: block; }
+details summary { cursor: pointer; color: var(--accent); font-size: 15px; }
+pre.raw { white-space: pre-wrap; word-break: break-word; font-size: 13px; background: var(--bg); padding: 10px; border-radius: 8px; margin: 6px 0 0; max-height: 50vh; overflow: auto; }

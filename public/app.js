@@ -88,7 +88,8 @@ async function home() {
           <div class="meta">${c.cities} ${c.cities === 1 ? "city" : "cities"}</div></span>
         <span class="count">${c.places}</span><span class="chev">›</span>
       </a>`).join("")}</div>` : emptyState()}
-    <button class="secondary" id="add-text">＋ Add places from text</button>`;
+    <button class="secondary" id="add-text">＋ Add places from text</button>
+    <a class="secondary" href="#/captures" style="text-align:center;text-decoration:none">🧾 Recent screenshots: what was sent to the AI</a>`;
   $("#add-text").onclick = addFromText;
   bindRetry();
 }
@@ -248,6 +249,40 @@ async function showLastPlanButton(countryName, cityName) {
       b.onclick = () => { lastPlan = last; location.hash = `#/plan/${enc(countryName)}/${enc(cityName)}`; };
     }
   } catch {}
+}
+
+// ---------- recent screenshots ----------
+
+const STATUS = { done: "✅", failed: "⚠️", pending: "⏳" };
+
+async function captures() {
+  setBar("Recent screenshots", "#/");
+  loading();
+  const { captures: list } = await api("/captures");
+  view.innerHTML = `
+    <p class="sub">The text read from each screenshot, exactly as it was sent to the AI, and what the AI answered. The newest is first.</p>
+    ${list.length ? list.map((c) => `
+      <div class="day">
+        <h3>${STATUS[c.status] || ""} ${esc(c.created_at)} UTC · ${c.place_count} place${c.place_count === 1 ? "" : "s"}</h3>
+        ${c.error ? `<div class="stop danger">${esc(c.error)}</div>` : ""}
+        <details class="stop"><summary>Text sent (${c.text.length} characters)</summary><pre class="raw">${esc(c.text)}</pre></details>
+        ${c.response ? `<details class="stop"><summary>AI answer</summary><pre class="raw">${esc(c.response)}</pre></details>` : ""}
+        <div class="routes">
+          <button class="chip" data-retry="${c.id}">Run again</button>
+          <button class="chip plain danger" data-del="${c.id}">Delete</button>
+        </div>
+      </div>`).join("") : `<div class="empty"><div class="emoji">🧾</div><p>No screenshots yet.</p></div>`}`;
+  view.querySelectorAll("[data-retry]").forEach((b) => (b.onclick = async () => {
+    b.textContent = "Running…";
+    try { toast((await api(`/captures/${b.dataset.retry}/retry`, { method: "POST" })).message, 4000); }
+    catch (e) { toast(e.message, 4000); }
+    treeCache = null;
+    route();
+  }));
+  view.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
+    await api(`/captures/${b.dataset.del}`, { method: "DELETE" });
+    route();
+  }));
 }
 
 // ---------- planning ----------
@@ -416,6 +451,7 @@ async function route() {
   try {
     if (parts[0] === "country" && parts[1]) return await country(parts[1]);
     if (parts[0] === "city" && parts[2]) return await city(parts[1], parts[2]);
+    if (parts[0] === "captures") return await captures();
     if (parts[0] === "plan" && parts[1]) return await planView(parts[1], parts[2] || "");
     return await home();
   } catch (e) {

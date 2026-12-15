@@ -80,6 +80,8 @@ async function ensureSchema(db: D1Database) {
       .filter(Boolean)
       .map((s) => db.prepare(s)),
   );
+  // Added after the first release: the AI's raw answer, shown on the "Recent screenshots" page.
+  await db.prepare("ALTER TABLE captures ADD COLUMN response TEXT").run().catch(() => {});
   schemaReady = true;
 }
 
@@ -116,6 +118,7 @@ async function processCapture(env: Env, captureId: number, screenText: string): 
       places?: Record<string, unknown>[];
       source?: string;
     };
+    await db.prepare("UPDATE captures SET response = ? WHERE id = ?").bind(JSON.stringify(answer, null, 1).slice(0, 20000), captureId).run();
     const source = str(answer.source, 20) || "other";
     const saved: { name: string; city: string }[] = [];
     let skipped = 0;
@@ -196,6 +199,25 @@ async function retryCaptures(env: Env, ctx: ExecutionContext): Promise<Response>
   }
   if (messages.length) ctx.waitUntil(fillMissingGuides(env));
   return json({ messages, pending: await pendingCount(env.DB) });
+}
+
+async function listCaptures(env: Env): Promise<Response> {
+  const { results } = await env.DB.prepare(
+    "SELECT id, text, status, error, place_count, response, created_at FROM captures ORDER BY id DESC LIMIT 30",
+  ).all();
+  return json({ captures: results });
+}
+
+async function retryOne(id: number, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const row = await env.DB.prepare("SELECT text FROM captures WHERE id = ?").bind(id).first<{ text: string }>();
+  if (!row) return json({ error: "Not found" }, 404);
+  try {
+    const message = await processCapture(env, id, row.text);
+    ctx.waitUntil(fillMissingGuides(env));
+    return json({ message });
+  } catch (e) {
+    return json({ error: e instanceof Error ? e.message : String(e) }, 502);
+  }
 }
 
 async function pendingCount(db: D1Database) {
@@ -440,6 +462,14 @@ export default {
       if (path === "/plan" && method === "GET") return await lastPlan(url, env);
       if (path === "/guide" && method === "GET") return await getGuide(url, env, ctx);
       if (path === "/guide" && method === "POST") return await refreshGuide(req, env);
+      if (path === "/captures" && method === "GET") return await listCaptures(env);
+      const r = path.match(/^\/captures\/(\d+)\/retry$/);
+      if (r && method === "POST") return await retryOne(Number(r[1]), env, ctx);
+      const cd = path.match(/^\/captures\/(\d+)$/);
+      if (cd && method === "DELETE") {
+        await env.DB.prepare("DELETE FROM captures WHERE id = ?").bind(Number(cd[1])).run();
+        return json({ ok: true });
+      }
       const m = path.match(/^\/places\/(\d+)$/);
       if (m && method === "PATCH") return await updatePlace(Number(m[1]), req, env);
       if (m && method === "DELETE") {
