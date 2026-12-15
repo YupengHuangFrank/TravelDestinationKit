@@ -10,12 +10,12 @@ const TYPE_ORDER = ["sight", "food", "activity", "shop", "nightlife", "stay"];
 const APPS = { apple: "Apple Maps", google: "Google Maps", baidu: "Baidu Maps" };
 const MODES = { walk_transit: "Walk + transit", driving: "Driving", cycling: "Cycling" };
 
-const THEMES = { auto: "Auto", light: "Light", dark: "Dark" };
+const THEMES = { light: "Light", dark: "Dark" };
 
+// The app has its own Light/Dark setting; it does not follow the iPhone.
 function applyTheme(theme) {
-  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-  else delete document.documentElement.dataset.theme;
-  const dark = theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const dark = theme === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
     m.content = dark ? "#000000" : "#f2f2f7";
     m.removeAttribute("media");
@@ -23,7 +23,7 @@ function applyTheme(theme) {
 }
 
 const settings = {
-  get theme() { return localStorage.getItem("theme") || "auto"; },
+  get theme() { return localStorage.getItem("theme") === "dark" ? "dark" : "light"; },
   set theme(v) { localStorage.setItem("theme", v); applyTheme(v); },
   get token() { return localStorage.getItem("token") || ""; },
   set token(v) { localStorage.setItem("token", v); },
@@ -161,7 +161,9 @@ async function city(countryName, cityName) {
   loading();
   const { places } = await api(`/places?country=${enc(countryName)}&city=${enc(cityName)}&app=${settings.app}`);
   if (!places.length) return (location.hash = `#/country/${enc(countryName)}`);
-  const groups = TYPE_ORDER.map((t) => [t, places.filter((p) => p.type === t)]).filter(([, l]) => l.length);
+  const doubtful = places.filter((p) => p.verified === "doubtful");
+  const real = places.filter((p) => p.verified !== "doubtful");
+  const groups = TYPE_ORDER.map((t) => [t, real.filter((p) => p.type === t)]).filter(([, l]) => l.length);
   view.innerHTML = `
     <div class="big">${esc(cityName)}</div>
     <p class="sub">${places[0].city_local ? esc(places[0].city_local) + " · " : ""}${places.length} places · ${esc(countryName)}</p>
@@ -170,8 +172,22 @@ async function city(countryName, cityName) {
     <button class="secondary" id="last" hidden>Show last plan</button>
     ${groups.map(([t, list]) => `
       <div class="section">${TYPE_EMOJI[t]} ${t}</div>
-      <div class="list">${list.map(placeHtml).join("")}</div>`).join("")}`;
+      <div class="list">${list.map(placeHtml).join("")}</div>`).join("")}
+    ${doubtful.length ? `
+      <div class="section">❓ Possibly not real</div>
+      <p class="sub" style="margin:0 16px 8px;font-size:14px">These names weren't in the screenshot text and weren't found on the map, so the AI may have made them up. They're left out of route plans. Keep the real ones.</p>
+      <div class="list">${doubtful.map(placeHtml).join("")}</div>` : ""}
+    <p class="tag" style="text-align:center;margin:16px">Place checks use © OpenStreetMap contributors</p>`;
   $("#plan").onclick = () => planSheet(countryName, cityName);
+  view.querySelectorAll("[data-keep]").forEach((b) => (b.onclick = async () => {
+    await api(`/places/${b.dataset.keep}`, { method: "PATCH", body: JSON.stringify({ keep: true }) });
+    route();
+  }));
+  view.querySelectorAll("[data-del-place]").forEach((b) => (b.onclick = async () => {
+    await api(`/places/${b.dataset.delPlace}`, { method: "DELETE" });
+    treeCache = null;
+    route();
+  }));
   view.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => editSheet(places.find((p) => p.id == b.dataset.edit))));
   view.querySelectorAll("[data-visited]").forEach((b) => (b.onclick = async () => {
     const p = places.find((x) => x.id == b.dataset.visited);
@@ -246,11 +262,26 @@ function renderGuide(box, g, countryName, cityName, updating = false) {
   };
 }
 
+const CHECK = {
+  found: ["✓ On map", "ok", "Found on OpenStreetMap"],
+  kept: ["✓ Kept", "ok", "You marked this as real"],
+  unlisted: ["? Not on map", "warn", ""],
+  doubtful: ["⚠︎ Not found", "bad", ""],
+  pending: ["Checking…", "", "Being checked against OpenStreetMap"],
+};
+function checkBadge(p) {
+  const c = CHECK[p.verified];
+  if (!c) return "";
+  return `<span class="check ${c[1]}" title="${esc(c[2] || p.verify_note || "")}">${c[0]}</span>`;
+}
+
 function placeHtml(p) {
   return `<div class="place ${p.visited ? "visited" : ""}">
-    <div class="top"><span class="name">${esc(p.name)}</span><span class="tag">${esc(p.source)}</span></div>
+    <div class="top"><span class="name">${esc(p.name)}</span>${checkBadge(p)}<span class="tag">${esc(p.source)}</span></div>
     ${p.note ? `<div class="note">${esc(p.note)}</div>` : ""}
+    ${p.verified === "unlisted" || p.verified === "doubtful" ? `<div class="check-note">${esc(p.verify_note)}</div>` : ""}
     <div class="actions">
+      ${p.verified === "doubtful" ? `<button class="chip" data-keep="${p.id}">Keep, it's real</button><button class="chip plain danger" data-del-place="${p.id}">Delete</button>` : ""}
       <a class="chip" href="${esc(p.link)}" target="_blank" rel="noopener">Open in ${APPS[settings.app]}</a>
       <button class="chip plain" data-visited="${p.id}">${p.visited ? "Not visited" : "✓ Visited"}</button>
       <button class="chip plain" data-edit="${p.id}">Edit</button>
@@ -480,7 +511,14 @@ async function route() {
 }
 
 applyTheme(settings.theme);
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(settings.theme));
 $("#settings-btn").onclick = settingsSheet;
 window.addEventListener("hashchange", route);
-route().then(() => settings.token && retryPending(false));
+route().then(async () => {
+  if (!settings.token) return;
+  await retryPending(false);
+  // Check places saved earlier that haven't been checked yet, then refresh the open city.
+  try {
+    const { checked } = await api("/places/verify", { method: "POST" });
+    if (checked && location.hash.startsWith("#/city/")) route();
+  } catch {}
+});
