@@ -19,7 +19,8 @@ Everything runs on free tiers: Cloudflare Workers + D1 for the backend and app, 
 
 - `src/index.ts`: API (capture, browse, edit, plan) and database setup
 - `src/ai.ts`: Gemini calls and the two prompts
-- `src/guide.ts`: the prompt and cleanup for each city's "When to go" guide
+- `src/guide.ts`: the prompt and cleanup for each city's guide
+- `src/photo.ts`: finds a freely licensed Wikipedia / Commons photo for each city, with its credit
 - `src/links.ts`: Apple, Google and Baidu Maps links
 - `public/`: the web app (plain HTML, CSS and JavaScript, no build step)
 

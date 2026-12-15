@@ -179,3 +179,8 @@ details.guide:not([open]) { padding-bottom: 4px; }
 .day details.stop { display: block; }
 details summary { cursor: pointer; color: var(--accent); font-size: 15px; }
 pre.raw { white-space: pre-wrap; word-break: break-word; font-size: 13px; background: var(--bg); padding: 10px; border-radius: 8px; margin: 6px 0 0; max-height: 50vh; overflow: auto; }
+
+.hero { margin: 4px 0 0; }
+.hero img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 14px; background: var(--line); }
+.hero figcaption { color: var(--muted); font-size: 11px; margin: 4px 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero figcaption a { color: inherit; }

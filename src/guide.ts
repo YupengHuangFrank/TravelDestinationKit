@@ -1,9 +1,11 @@
+import type { Photo } from "./photo.ts";
+
 // City guide: background, places to go, best time, when to avoid, holidays and tips. Written in Chinese.
 
 export type MonthRating = "great" | "good" | "ok" | "avoid";
 
 /** Bump when the guide's shape or language changes; older guides are rewritten in the background. */
-export const GUIDE_VERSION = 2;
+export const GUIDE_VERSION = 3;
 
 export interface Guide {
   v: number;
@@ -15,6 +17,9 @@ export interface Guide {
   avoid: { when: string; why: string }[];
   events: { when: string; what: string }[];
   tips: string[];
+  photo_titles: string[]; // English Wikipedia articles to take the city's photo from, most iconic first
+  photo?: Photo | null; // filled in after the AI answers; null if no free photo was found
+  photo_tried?: string; // when the photo lookup last ran
 }
 
 /** Countries whose place names are written in Chinese characters; elsewhere names stay in the Latin alphabet. */
@@ -38,6 +43,7 @@ Cover:
 - avoid: periods to avoid and why: extreme heat or cold, rainy or typhoon season, smog, peak crowds, school holidays, national holidays when trains, hotels and sights are packed or prices spike, and holidays when many shops and restaurants close.
 - events: holidays, festivals and events that affect a visit, good or bad. For holidays whose dates move each year (for example Chinese New Year, Golden Week, Ramadan, Easter), give the actual dates for the next 12 months from today.
 - tips: 2 to 4 practical timing tips (best time of day or week for busy sights, booking ahead for holidays, what to pack for the season).
+- photo_titles: exact titles of 3 English Wikipedia articles whose lead photo best shows this city to a visitor: first its single most iconic landmark or view, then a second famous sight, then the city's own article (use the disambiguated title when needed, e.g. "Nassau, Bahamas"). These titles stay in English.
 - months: a rating for each month, January to December: "great", "good", "ok" or "avoid" (keep these four words in English).
 Be specific to this city, not just the country: give temperatures in °C and name the busy sights where it matters. Keep each "why" or "what" under 40 Chinese characters. Write "when" in Chinese too, like "3月至5月" or "2027年10月1日至7日".
 
@@ -49,7 +55,8 @@ Return only JSON in this shape, with no explanation:
  "best": [{"when": "3月至5月", "why": ""}],
  "avoid": [{"when": "7月至8月", "why": ""}],
  "events": [{"when": "2027年10月1日至7日", "what": ""}],
- "tips": [""]}`;
+ "tips": [""],
+ "photo_titles": ["", "", ""]}`;
 }
 
 const RATINGS = new Set<MonthRating>(["great", "good", "ok", "avoid"]);
@@ -73,6 +80,7 @@ export function normalizeGuide(raw: unknown): Guide {
     best: list(r.best).map((x) => ({ when: s(x.when, 60), why: s(x.why, 250) })).filter((x) => x.when),
     avoid: list(r.avoid).map((x) => ({ when: s(x.when, 60), why: s(x.why, 250) })).filter((x) => x.when),
     events: list(r.events, 8).map((x) => ({ when: s(x.when, 60), what: s(x.what, 250) })).filter((x) => x.when && x.what),
+    photo_titles: (Array.isArray(r.photo_titles) ? r.photo_titles : []).map((x) => s(x, 120)).filter(Boolean).slice(0, 4),
     tips: (Array.isArray(r.tips) ? r.tips : []).map((t) => s(t, 250)).filter(Boolean).slice(0, 5),
   };
   if (!guide.summary && !guide.best.length && !guide.avoid.length) throw new Error("The AI returned an empty guide");

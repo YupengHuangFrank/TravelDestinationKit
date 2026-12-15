@@ -1,5 +1,6 @@
 import { AiError, askGemini, extractPrompt, planPrompt, type AiEnv } from "./ai.ts";
-import { GUIDE_VERSION, guidePrompt, normalizeGuide } from "./guide.ts";
+import { GUIDE_VERSION, guidePrompt, normalizeGuide, type Guide } from "./guide.ts";
+import { findPhoto } from "./photo.ts";
 import { dayLinks, placeLink, type MapApp, type Stop, type TravelMode } from "./links.ts";
 
 interface Env extends AiEnv {
@@ -396,6 +397,7 @@ async function generateGuide(env: Env, country: string, city: string, force: boo
     const today = new Date().toISOString().slice(0, 10);
     const answer = await askGemini(env, guidePrompt(city, local?.city_local ?? "", country, today), env.GEMINI_MODEL || "gemini-3.5-flash-lite");
     const guide = normalizeGuide(answer);
+    await attachPhoto(guide, country, city);
     await db
       .prepare("UPDATE city_guides SET status = 'ready', body = ?, error = NULL, updated_at = datetime('now') WHERE country = ? AND city = ?")
       .bind(JSON.stringify(guide), country, city)
@@ -407,6 +409,31 @@ async function generateGuide(env: Env, country: string, city: string, force: boo
       .bind((e instanceof Error ? e.message : String(e)).slice(0, 500), country, city)
       .run();
   }
+}
+
+const PHOTO_RETRY_MS = 60 * 60 * 1000;
+
+/**
+ * Looks up a free Wikipedia/Commons photo for the guide. photo stays undefined when Wikipedia was
+ * unreachable or rate-limited (so it is tried again later), and becomes null when no free photo exists.
+ */
+async function attachPhoto(guide: Guide, country: string, city: string): Promise<void> {
+  try {
+    guide.photo = await findPhoto([...guide.photo_titles, `${city}, ${country}`, city]);
+  } catch {
+    delete guide.photo;
+  }
+  guide.photo_tried = new Date().toISOString();
+}
+
+/** Retries the photo for a guide whose earlier lookup failed, without asking the AI again. */
+async function retryPhoto(env: Env, country: string, city: string, guide: Guide): Promise<void> {
+  await attachPhoto(guide, country, city);
+  await env.DB.prepare(
+    "UPDATE city_guides SET body = ? WHERE country = ? AND city = ? AND status = 'ready' AND json_extract(body, '$.v') = ?",
+  )
+    .bind(JSON.stringify(guide), country, city, GUIDE_VERSION)
+    .run();
 }
 
 /** Makes guides for cities that don't have one yet. Runs in the background after a capture. */
@@ -443,6 +470,10 @@ async function getGuide(url: URL, env: Env, ctx: ExecutionContext): Promise<Resp
     // generateGuide skips this if a rewrite is already running.
     ctx.waitUntil(generateGuide(env, country, city, false));
     return json({ ...current, status: "pending" });
+  }
+  const g = current?.guide as Guide | null | undefined;
+  if (g && current?.status === "ready" && g.photo === undefined && Date.now() - Date.parse(g.photo_tried ?? "") > PHOTO_RETRY_MS) {
+    ctx.waitUntil(retryPhoto(env, country, city, g));
   }
   if (current?.guide || current?.status === "ready") return json(current);
   // No guide yet (a city made by editing a place, or the first try failed): start one; the app checks back.
