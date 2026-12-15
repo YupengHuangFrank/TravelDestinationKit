@@ -10,7 +10,21 @@ const TYPE_ORDER = ["sight", "food", "activity", "shop", "nightlife", "stay"];
 const APPS = { apple: "Apple Maps", google: "Google Maps", baidu: "Baidu Maps" };
 const MODES = { walk_transit: "Walk + transit", driving: "Driving", cycling: "Cycling" };
 
+const THEMES = { auto: "Auto", light: "Light", dark: "Dark" };
+
+function applyTheme(theme) {
+  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+  const dark = theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    m.content = dark ? "#000000" : "#f2f2f7";
+    m.removeAttribute("media");
+  });
+}
+
 const settings = {
+  get theme() { return localStorage.getItem("theme") || "auto"; },
+  set theme(v) { localStorage.setItem("theme", v); applyTheme(v); },
   get token() { return localStorage.getItem("token") || ""; },
   set token(v) { localStorage.setItem("token", v); },
   get app() { return localStorage.getItem("app") || "apple"; },
@@ -416,6 +430,7 @@ function addFromText() {
 function settingsSheet() {
   sheetBody.innerHTML = `
     <h2>Settings</h2>
+    <label class="field">Appearance${seg("theme", THEMES, settings.theme)}</label>
     <label class="field">Default map app${seg("app", APPS, settings.app)}</label>
     <label class="field">Password (APP_TOKEN)<input name="token" type="password" value="${esc(settings.token)}" autocomplete="current-password"></label>
     <div class="sheet-actions">
@@ -427,6 +442,7 @@ function settingsSheet() {
     if (sheet.returnValue !== "save") return;
     const f = new FormData(sheetBody);
     settings.app = f.get("app");
+    settings.theme = f.get("theme");
     settings.token = f.get("token");
     treeCache = null;
     route();
@@ -463,6 +479,8 @@ async function route() {
   }
 }
 
+applyTheme(settings.theme);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(settings.theme));
 $("#settings-btn").onclick = settingsSheet;
 window.addEventListener("hashchange", route);
 route().then(() => settings.token && retryPending(false));
