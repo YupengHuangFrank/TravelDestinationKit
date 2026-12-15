@@ -1,4 +1,5 @@
 import { AiError, askGemini, extractPrompt, planPrompt, type AiEnv } from "./ai.ts";
+import { guidePrompt, normalizeGuide } from "./guide.ts";
 import { dayLinks, placeLink, type MapApp, type Stop, type TravelMode } from "./links.ts";
 
 interface Env extends AiEnv {
@@ -59,6 +60,15 @@ CREATE TABLE IF NOT EXISTS plans (
   city TEXT NOT NULL DEFAULT '',
   body TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS city_guides (
+  country TEXT NOT NULL,
+  city TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  body TEXT,
+  error TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (country, city)
 );`;
 
 let schemaReady = false;
@@ -157,13 +167,15 @@ async function processCapture(env: Env, captureId: number, screenText: string): 
   }
 }
 
-async function capture(req: Request, env: Env): Promise<Response> {
+async function capture(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const body = (await req.json().catch(() => ({}))) as { text?: string };
   const screenText = str(body.text, 20000);
   if (!screenText) return text("No text was sent. Check that the Shortcut sends the extracted text.", 400);
   const row = await env.DB.prepare("INSERT INTO captures (text) VALUES (?) RETURNING id").bind(screenText).first<{ id: number }>();
   try {
-    return text(await processCapture(env, row!.id, screenText));
+    const message = await processCapture(env, row!.id, screenText);
+    ctx.waitUntil(fillMissingGuides(env));
+    return text(message);
   } catch (e) {
     // Never lose a screenshot: the text is kept and retried when the app is opened.
     const busy = e instanceof AiError && (e.status === 429 || e.status >= 500);
@@ -171,7 +183,7 @@ async function capture(req: Request, env: Env): Promise<Response> {
   }
 }
 
-async function retryCaptures(env: Env): Promise<Response> {
+async function retryCaptures(env: Env, ctx: ExecutionContext): Promise<Response> {
   const { results } = await env.DB.prepare("SELECT id, text FROM captures WHERE status != 'done' ORDER BY id LIMIT 5").all<{ id: number; text: string }>();
   const messages: string[] = [];
   for (const c of results) {
@@ -182,6 +194,7 @@ async function retryCaptures(env: Env): Promise<Response> {
       break; // the AI is still failing; try again later
     }
   }
+  if (messages.length) ctx.waitUntil(fillMissingGuides(env));
   return json({ messages, pending: await pendingCount(env.DB) });
 }
 
@@ -312,10 +325,105 @@ async function lastPlan(url: URL, env: Env): Promise<Response> {
   return json(row ? JSON.parse(row.body) : null);
 }
 
+// ---------- city guides ----------
+
+interface GuideRow {
+  country: string;
+  city: string;
+  status: "pending" | "ready" | "failed";
+  body: string | null;
+  error: string | null;
+  updated_at: string;
+}
+
+const STALE_PENDING_SECONDS = 90;
+
+/**
+ * Asks Gemini for a city's "when to go" guide and stores it. One request per city, made when the city
+ * first gets places (and again only when the user taps Refresh), so it stays well inside the free tier.
+ * Without force, it does nothing if another request is already working on the same city.
+ */
+async function generateGuide(env: Env, country: string, city: string, force: boolean): Promise<void> {
+  const db = env.DB;
+  const claim = await db
+    .prepare(
+      `INSERT INTO city_guides (country, city, status) VALUES (?, ?, 'pending')
+       ON CONFLICT (country, city) DO UPDATE SET status = 'pending', error = NULL, updated_at = datetime('now')
+       WHERE ? = 1 OR city_guides.status = 'failed'
+          OR (city_guides.status = 'pending' AND city_guides.updated_at < datetime('now', '-${STALE_PENDING_SECONDS} seconds'))`,
+    )
+    .bind(country, city, force ? 1 : 0)
+    .run();
+  if (!claim.meta.changes) return;
+  const local = await db
+    .prepare("SELECT MAX(city_local) AS city_local FROM places WHERE country = ? AND city = ?")
+    .bind(country, city)
+    .first<{ city_local: string | null }>();
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const answer = await askGemini(env, guidePrompt(city, local?.city_local ?? "", country, today), env.GEMINI_MODEL || "gemini-3.5-flash-lite");
+    const guide = normalizeGuide(answer);
+    await db
+      .prepare("UPDATE city_guides SET status = 'ready', body = ?, error = NULL, updated_at = datetime('now') WHERE country = ? AND city = ?")
+      .bind(JSON.stringify(guide), country, city)
+      .run();
+  } catch (e) {
+    // Keep the old guide (if any) so a failed refresh doesn't wipe it.
+    await db
+      .prepare("UPDATE city_guides SET status = 'failed', error = ?, updated_at = datetime('now') WHERE country = ? AND city = ?")
+      .bind((e instanceof Error ? e.message : String(e)).slice(0, 500), country, city)
+      .run();
+  }
+}
+
+/** Makes guides for cities that don't have one yet. Runs in the background after a capture. */
+async function fillMissingGuides(env: Env, limit = 3): Promise<void> {
+  const { results } = await env.DB.prepare(
+    `SELECT DISTINCT p.country, p.city FROM places p
+     LEFT JOIN city_guides g ON g.country = p.country AND g.city = p.city
+     WHERE g.city IS NULL AND p.city != 'Unsorted' AND p.country != 'Unsorted'
+     LIMIT ?`,
+  )
+    .bind(limit)
+    .all<{ country: string; city: string }>();
+  for (const r of results) await generateGuide(env, r.country, r.city, false);
+}
+
+async function readGuide(env: Env, country: string, city: string) {
+  const row = await env.DB.prepare("SELECT * FROM city_guides WHERE country = ? AND city = ?").bind(country, city).first<GuideRow>();
+  if (!row) return null;
+  return {
+    status: row.status,
+    guide: row.body ? JSON.parse(row.body) : null,
+    error: row.status === "failed" ? row.error : null,
+    updated_at: row.updated_at,
+  };
+}
+
+async function getGuide(url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const country = url.searchParams.get("country") ?? "";
+  const city = url.searchParams.get("city") ?? "";
+  if (!country || !city || city === "Unsorted") return json(null);
+  const current = await readGuide(env, country, city);
+  if (current?.guide || current?.status === "ready") return json(current);
+  // No guide yet (a city made by editing a place, or the first try failed): start one; the app checks back.
+  ctx.waitUntil(generateGuide(env, country, city, false));
+  return json({ status: "pending", guide: null, error: current?.error ?? null });
+}
+
+async function refreshGuide(req: Request, env: Env): Promise<Response> {
+  const body = (await req.json().catch(() => ({}))) as { country?: string; city?: string };
+  const country = str(body.country, 80);
+  const city = str(body.city, 80);
+  if (!country || !city || city === "Unsorted") return json({ error: "Pick a city first" }, 400);
+  await generateGuide(env, country, city, true);
+  return json(await readGuide(env, country, city));
+}
+
 // ---------- router ----------
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
     if (!authorized(req, env)) return text("Wrong or missing token. Check APP_TOKEN.", 401);
@@ -324,12 +432,14 @@ export default {
     const path = url.pathname.slice(4);
     const method = req.method;
     try {
-      if (path === "/capture" && method === "POST") return await capture(req, env);
-      if (path === "/captures/retry" && method === "POST") return await retryCaptures(env);
+      if (path === "/capture" && method === "POST") return await capture(req, env, ctx);
+      if (path === "/captures/retry" && method === "POST") return await retryCaptures(env, ctx);
       if (path === "/tree" && method === "GET") return await tree(env);
       if (path === "/places" && method === "GET") return await listPlaces(url, env);
       if (path === "/plan" && method === "POST") return await plan(req, env);
       if (path === "/plan" && method === "GET") return await lastPlan(url, env);
+      if (path === "/guide" && method === "GET") return await getGuide(url, env, ctx);
+      if (path === "/guide" && method === "POST") return await refreshGuide(req, env);
       const m = path.match(/^\/places\/(\d+)$/);
       if (m && method === "PATCH") return await updatePlace(Number(m[1]), req, env);
       if (m && method === "DELETE") {
