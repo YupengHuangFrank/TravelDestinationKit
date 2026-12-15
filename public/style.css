@@ -8,21 +8,9 @@
   --danger: #ff3b30;
   --chip: #eef4ff;
   --seg-on: #ffffff;
-  color-scheme: light dark;
+  color-scheme: light;
 }
-/* Dark mode follows the iPhone setting unless Settings › Appearance picks Light or Dark. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #000000;
-    --card: #1c1c1e;
-    --text: #f2f2f7;
-    --muted: #98989f;
-    --line: #2c2c2e;
-    --chip: #0a2a4a;
-    --seg-on: #48484a;
-    color-scheme: dark;
-  }
-}
+/* Dark mode is an app setting (Settings › Appearance), not the iPhone setting. */
 :root[data-theme="dark"] {
   --bg: #000000;
   --card: #1c1c1e;
@@ -33,7 +21,6 @@
   --seg-on: #48484a;
   color-scheme: dark;
 }
-:root[data-theme="light"] { color-scheme: light; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body {
@@ -179,3 +166,10 @@ details.guide:not([open]) { padding-bottom: 4px; }
 .day details.stop { display: block; }
 details summary { cursor: pointer; color: var(--accent); font-size: 15px; }
 pre.raw { white-space: pre-wrap; word-break: break-word; font-size: 13px; background: var(--bg); padding: 10px; border-radius: 8px; margin: 6px 0 0; max-height: 50vh; overflow: auto; }
+.check { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--line); color: var(--muted); white-space: nowrap; }
+.check.ok { background: color-mix(in srgb, #30d158 18%, transparent); color: #248a3d; }
+.check.warn { background: color-mix(in srgb, #ff9f0a 20%, transparent); color: #b25000; }
+.check.bad { background: color-mix(in srgb, #ff3b30 18%, transparent); color: var(--danger); }
+:root[data-theme="dark"] .check.ok { color: #30d158; }
+:root[data-theme="dark"] .check.warn { color: #ff9f0a; }
+.check-note { font-size: 13px; color: var(--muted); margin-top: 4px; }
