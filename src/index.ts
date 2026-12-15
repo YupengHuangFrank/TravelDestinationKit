@@ -1,3 +1,4 @@
+import { verifyPending } from "./verify.ts";
 import { AiError, askGemini, extractPrompt, planPrompt, type AiEnv } from "./ai.ts";
 import { GUIDE_VERSION, guidePrompt, normalizeGuide, type Guide } from "./guide.ts";
 import { findPhoto } from "./photo.ts";
@@ -83,6 +84,10 @@ async function ensureSchema(db: D1Database) {
   );
   // Added after the first release: the AI's raw answer, shown on the "Recent screenshots" page.
   await db.prepare("ALTER TABLE captures ADD COLUMN response TEXT").run().catch(() => {});
+  // Added with place checking: found / unlisted / doubtful / kept, plus the address OpenStreetMap gave.
+  for (const col of ["verified TEXT NOT NULL DEFAULT 'pending'", "verify_note TEXT NOT NULL DEFAULT ''", "address TEXT"]) {
+    await db.prepare(`ALTER TABLE places ADD COLUMN ${col}`).run().catch(() => {});
+  }
   schemaReady = true;
 }
 
@@ -189,6 +194,7 @@ async function capture(req: Request, env: Env, ctx: ExecutionContext): Promise<R
   try {
     const message = await processCapture(env, row!.id, screenText);
     ctx.waitUntil(fillMissingGuides(env));
+    ctx.waitUntil(verifyPending(env));
     return text(message);
   } catch (e) {
     // Never lose a screenshot: the text is kept and retried when the app is opened.
@@ -209,6 +215,7 @@ async function retryCaptures(env: Env, ctx: ExecutionContext): Promise<Response>
     }
   }
   if (messages.length) ctx.waitUntil(fillMissingGuides(env));
+  ctx.waitUntil(verifyPending(env)); // also catches places left unchecked earlier
   return json({ messages, pending: await pendingCount(env.DB) });
 }
 
@@ -225,6 +232,7 @@ async function retryOne(id: number, env: Env, ctx: ExecutionContext): Promise<Re
   try {
     const message = await processCapture(env, id, row.text);
     ctx.waitUntil(fillMissingGuides(env));
+    ctx.waitUntil(verifyPending(env));
     return json({ message });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : String(e) }, 502);
@@ -272,6 +280,13 @@ async function updatePlace(id: number, req: Request, env: Env): Promise<Response
     sets.push("visited = ?");
     values.push(body.visited ? 1 : 0);
   }
+  if (["name", "query", "city"].some((f) => typeof body[f] === "string")) {
+    const cur = await env.DB.prepare("SELECT name, query, city FROM places WHERE id = ?").bind(id).first<Record<string, string>>();
+    if (cur && ["name", "query", "city"].some((f) => typeof body[f] === "string" && str(body[f], 300) && str(body[f], 300) !== cur[f])) {
+      sets.push("verified = 'pending'", "verify_note = ''");
+    }
+  }
+  if (body.keep === true) sets.push("verified = 'kept'", "verify_note = 'Kept by you'");
   if (!sets.length) return json({ error: "Nothing to change" }, 400);
   await env.DB.prepare(`UPDATE places SET ${sets.join(", ")} WHERE id = ?`).bind(...values, id).run();
   return json({ ok: true });
@@ -306,8 +321,8 @@ async function plan(req: Request, env: Env): Promise<Response> {
   const app: MapApp = body.app === "google" || body.app === "baidu" ? body.app : "apple";
 
   const stmt = city
-    ? env.DB.prepare("SELECT * FROM places WHERE country = ? AND city = ? AND visited = 0 ORDER BY id").bind(country, city)
-    : env.DB.prepare("SELECT * FROM places WHERE country = ? AND visited = 0 ORDER BY city, id").bind(country);
+    ? env.DB.prepare("SELECT * FROM places WHERE country = ? AND city = ? AND visited = 0 AND verified != 'doubtful' ORDER BY id").bind(country, city)
+    : env.DB.prepare("SELECT * FROM places WHERE country = ? AND visited = 0 AND verified != 'doubtful' ORDER BY city, id").bind(country);
   const { results: places } = await stmt.all<PlaceRow>();
   if (!places.length) return json({ error: "There are no places to plan here yet." }, 400);
 
@@ -511,6 +526,7 @@ export default {
       if (path === "/guide" && method === "GET") return await getGuide(url, env, ctx);
       if (path === "/guide" && method === "POST") return await refreshGuide(req, env);
       if (path === "/captures" && method === "GET") return await listCaptures(env);
+      if (path === "/places/verify" && method === "POST") return json({ checked: await verifyPending(env, 5) });
       const r = path.match(/^\/captures\/(\d+)\/retry$/);
       if (r && method === "POST") return await retryOne(Number(r[1]), env, ctx);
       const cd = path.match(/^\/captures\/(\d+)$/);

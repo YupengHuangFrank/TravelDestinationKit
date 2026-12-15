@@ -55,6 +55,7 @@ If the AI is busy (free-tier limit), the notification says "Saved for later". Th
   - Apple Maps: one route per day.
   - Google Maps: one route per day, split in two when a day has more than 9 stops in between.
   - Baidu Maps: one link per leg (place to place), because Baidu's links can't hold stops in between.
+- **Place checks:** each saved place is checked in the background. Its name must appear in the screenshot text, and it's looked up on OpenStreetMap, which also fixes its map position when found. Badges show ✓ On map, ? Not on map (OpenStreetMap misses many small places, especially in China, so check those yourself), or ⚠︎ Not found (not in the text and not on the map, so the AI probably made it up). ⚠︎ places go to a "Possibly not real" section and are left out of route plans until you tap **Keep, it's real**.
 - **Visited** removes a place from future plans without deleting it.
 - **Edit** fixes a name, the search text used for maps, or moves the place to another city.
 - **＋ Add places from text** on the home screen: paste any text (a comment, a list from a friend).
