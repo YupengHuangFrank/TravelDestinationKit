@@ -30,8 +30,8 @@ From now on, every change merged into `main` on GitHub deploys by itself.
 
 In the **Shortcuts** app, create a new shortcut named **Save Places** with four actions:
 
-1. **Take Screenshot**
-2. **Extract Text from Image** (input: *Screenshot*)
+1. **Get Latest Screenshots**, count 1. (See the note below if you use Back Tap.)
+2. **Extract Text from Image** (input: *Latest Screenshots*)
 3. **Get Contents of URL**
    - URL: `https://travel-place-saver.<your-name>.workers.dev/api/capture`
    - Tap **Show More**. Method: **POST**.
@@ -39,9 +39,11 @@ In the **Shortcuts** app, create a new shortcut named **Save Places** with four 
    - Request Body: **JSON**. Add a **Text** field named `text`, and set its value to the **Text from Image** variable.
 4. **Show Notification**, with the **Contents of URL** variable as the body.
 
-Then turn on the trigger: **Settings › Accessibility › Touch › Back Tap › Double Tap › Save Places**. (On iPhone 15 Pro and later, the Action button works too.)
+**How to use it:** take a normal screenshot (side button + volume up), then run the shortcut. The easiest way to run it is from **Control Center**: swipe down from the top right, press and hold an empty spot, tap **Add a Control**, and choose **Shortcut › Save Places**. The first run asks for permission to read photos; allow it.
 
-**Try it:** open a 小红书 post that names a few places and double-tap the back of the phone. A notification like "📍 Saved 3 to 成都: …" appears within a few seconds, and the places show up in the app under the country and city.
+**Back Tap instead (no screenshot needed):** replace step 1 with **Take Screenshot**, and set **Settings › Accessibility › Touch › Back Tap › Double Tap › Save Places**. Then a double-tap on the back of the phone does everything. Don't use **Take Screenshot** with the Control Center button: it captures Control Center itself.
+
+**Try it:** open a 小红书 post that names a few places, take a screenshot, and run the shortcut. A notification like "📍 Saved 3 to 成都: …" appears within a few seconds, and the places show up in the app under the country and city.
 
 If the AI is busy (free-tier limit), the notification says "Saved for later". The text is kept, and the places are added the next time you open the app.
 
@@ -55,6 +57,7 @@ If the AI is busy (free-tier limit), the notification says "Saved for later". Th
 - **Visited** removes a place from future plans without deleting it.
 - **Edit** fixes a name, the search text used for maps, or moves the place to another city.
 - **＋ Add places from text** on the home screen: paste any text (a comment, a list from a friend).
+- **Recent screenshots** on the home screen shows, for the last 30 screenshots, the exact text that was sent to the AI, what the AI answered, and any error. **Run again** re-sends one.
 - The last plan for each city or country is kept, so you can reopen it without waiting.
 
 ## If something goes wrong
