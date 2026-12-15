@@ -66,7 +66,8 @@ Rules:
 - country and city are English names ("China", "Chengdu"). country_code is the ISO 3166 two-letter code.
 - country_local and city_local: in ${HANZI_COUNTRY_NAMES}, the Chinese name in Chinese characters ("中国", "成都"; "泰国", "曼谷"; "韩国", "首尔"; "日本", "东京"; "越南", "河内"; "马来西亚", "吉隆坡"; "新加坡", "新加坡"). Everywhere else, the same Latin-alphabet name as country and city ("Bahamas", "Nassau").
 - If a country and city match one in the existing list below, use exactly those names.
-- If you can't tell the city, use "Unsorted" for city and your best guess for country, or "Unsorted" for both.
+- If the post doesn't name the city, use the city or town the place is in or next to: you often know it for well-known places, chains' branches, attractions and hotels, or can tell from an address, a region name (e.g. 佛罗里达 → pick the actual town) or your lat/lng guess. Never put a state, province or region in city.
+- Only if you really can't tell where the place is, use "Unsorted" for city and your best guess for country, or "Unsorted" for both.
 - query is what a map app should search for: name, plus district if mentioned, plus city, in the local language. Example: "鹤鸣茶社 人民公园 成都".
 - lat and lng: your best guess with 4 decimals, or null if you have no idea.
 - type is one of: food, sight, shop, nightlife, stay, activity.
